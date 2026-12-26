@@ -1,0 +1,74 @@
+# @package _global_
+# CAVEAT (2026-09 audit): runs of this preset trained before the rho_map
+# normalisation fix fed a constant second input channel (HU window applied
+# to a g/cm3 density map, see docs/hydra.md) and are effectively
+# single-channel models — not comparable with runs after the fix.
+# Best UNet/L1 recipe (Optuna-tuned) on the current lesion-map dataset.
+#
+#   spectro train +experiment=hyper_l1_best_unet
+#
+# Hyperparameters are the L1 search best. The dataset resolves via data=auto to
+# the machine's default lesion-map dataset (lesion_map_key=lesion_maps), which
+# drives the kidney/lesion L1 terms and the *_map evaluation metrics. Pick a
+# different subfolder with `data.training_data=<name>`. Cropping stays on the
+# default `smart` strategy the recipe was tuned with — switch to lesion-aimed
+# patches with `cropping=aimed_lesion` if desired.
+defaults:
+  - override /model: unet
+  - override /losses: l1
+  - override /cropping: smart
+
+data:
+  output_dir: ${auto_data:output_dir}/exp1-l1-best-old-search-4fwhm
+
+model:
+  unet:
+    num_filters: 128
+    num_blocks: 4
+    use_batchnorm: false
+
+input_normalization:
+  # Best run did not clip normalized inputs to [0, 1].
+  clip_to_unit_range: false
+
+training:
+  num_epochs: 1000
+  batch_size: 4
+  num_workers: 4
+  patch_size: 160
+  early_stopping_patience: 500
+  learning_rate: 0.000014644490567355272
+  gradient_clip_norm: 0.19633571225082885
+  lr_scheduler:
+    scheduler_type: one_cycle
+    warmup_epochs: 0
+    pct_start: 0.025
+
+cropping:
+  # Smart cropping at the full 128^3 patch used by the best run.
+  patch_size: [160, 160, 160]
+
+losses:
+  pvc_weight: 0.8853028178057198
+  dice_weight: 0.6413797422837373
+  pvc:
+    # Weights below were searched with the legacy whole-patch L1 denominator;
+    # keep it so this preset reproduces the trial (see PVCLossConfig).
+    region_normalized_l1: false
+    weight_l1_body: 0.10210657392891957
+    weight_l1_kidney: 0.012941398720170796
+    weight_l1_lesion: 0.0205881980802762
+    weight_l1_other: 0.163317305036947
+    weight_false_hotspot: 1.0
+    weight_gaussblurred_gradient: 0.3
+
+evaluation:
+  # Seam-free full-volume inference (OOM auto-falls back to sliding-window).
+  full_volume_inference: true
+  # Sliding-window settings below only take effect on the OOM fallback path.
+  use_shifted_window_inference: true
+  cpu_stage_base_prediction_for_shifted_inference: true
+  inference_overlap: 0.5
+  val_after_training: true
+  final_test_after_training: true
+

@@ -1,0 +1,44 @@
+# SLURM Job: full-fidelity RETRAIN of the best search config
+# ==========================================================
+# {{TITLE}}
+#
+# Trains the winning hyperparameters (filled into the preset) to full length
+# on the long partition. No Optuna.
+#
+# Usage:
+#   sbatch slurm/{{SCRIPT}}
+#   sbatch slurm/{{SCRIPT}} exp1_swinfir_retrain
+#
+#SBATCH --job-name={{JOB_NAME}}
+#SBATCH --account=my-account
+#SBATCH --partition={{PARTITION}}
+#SBATCH --gres=gpu:{{GPU}}:{{GPUS}}
+#SBATCH --cpus-per-gpu=32
+#SBATCH --mem={{MEM}}
+#SBATCH --time={{TIME}}
+#SBATCH -o logs/spectro_retrain_%j.log
+#SBATCH -e logs/spectro_retrain_%j.err
+
+set -uo pipefail
+
+# sbatch runs a *copy* of this file from /var/spool/slurmd/job<id>/, so the
+# repo cannot be derived from ${BASH_SOURCE[0]} -- see slurm/lib.sh.
+SPECTRO_REPO_DIR="${SPECTRO_REPO_DIR:-/scratch/user/spectro-nn}"
+source "${SPECTRO_REPO_DIR}/slurm/lib.sh"
+
+EXPERIMENT="${1:-exp1_l1_retrain}"
+
+spectro_banner "spectro-nn Retrain (best config, {{TITLE}})" "Experiment: ${EXPERIMENT}"
+
+EXIT_CODE=0
+spectro_exec "
+        # 32 CPUs/GPU are allocated; the config default of 4 dataloader workers
+        # starves the GPU on NFS-backed NPZ reads.
+        python -m spectro_nn.main train \
+{{DISTRIBUTED_ARGS}}
+            +experiment=${EXPERIMENT} \
+            training.num_workers=16
+" || EXIT_CODE=$?
+
+spectro_finish "${EXIT_CODE}" "Retrain"
+exit "${EXIT_CODE}"

@@ -1,0 +1,32 @@
+# "Aimed" cropping: biases patches toward kidneys and listed organ/bone targets
+# so small high-uptake structures are seen often during training.
+enabled: true
+strategy: aimed
+# Patch geometry. `cubic` crops patch_size on every axis — the historical
+# behaviour, and what every study before this field ran, so it is stated
+# explicitly here rather than left to the schema default. See
+# configs/hydra/cropping/z_slider.yaml for the alternative.
+patch_geometry: cubic
+# Data-per-epoch equalisation across patch sizes. `null` = one crop per
+# patient per epoch, the historical behaviour, which is correct whenever the
+# patch size is fixed. Set it (to the patch the epoch budget was tuned for)
+# only when a study SEARCHES patch size — see
+# configs/hydra/optimization/archived/search_arch_v7.yaml.
+reference_patch_size: null
+patch_size: [200, 200, 200]
+foreground_prob: 0.7
+# label_key / aimed_label_key are canonical batch roles (input / target / seg /
+# body_mask / lesion_map), never disk keys — enforced by CroppingConfig.
+label_key: body_mask
+aimed_label_key: seg
+aimed_probability: 0.5
+aimed_kidney_fraction: 0.5
+kidney_labels: [2, 3]
+other_target_labels:
+  [
+    23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41,
+    42, 43, 44, 45, 46, 47, 48, 49, 50,
+    69, 70, 71, 72, 73, 74, 75, 76, 77, 78,
+    91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107,
+    108, 109, 110, 111, 112, 113, 114, 115, 116, 117,
+  ]

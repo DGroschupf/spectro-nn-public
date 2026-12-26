@@ -1,0 +1,30 @@
+# @package _global_
+# Tiny UNet — exp1_v7d2_v8c2_safe with 16 filters x 2 blocks, nothing else changed.
+# Use with: spectro train exp1_v7d2_v8c2_safe_f16d2
+#
+# WHY
+#   The bottom rung of the capacity ladder (see exp1_v7d2_v8c2_safe_f64d2):
+#   361 M (safe) -> 21.7 M (_d2) -> 5.4 M (_f64d2) -> 0.34 M parameters here,
+#   a thousandth of safe. It asks where the correction stops: a network this
+#   size trains on a laptop (the closed-form memory model puts patch 160 /
+#   batch 4 at 8.7 GB; a 24 GB Apple-silicon machine holds it, `device: auto`
+#   picks MPS). Recipe INHERITED from exp1_v7d2_v8c2_safe: data, loss,
+#   optimizer, schedule, batch, patch, crop and checkpoint selection identical.
+#
+# READING IT
+#   Paired against safe on the same cases, as the other rungs. Expected: a
+#   lower lesion RC than the 64-filter rung, and a body level at least as
+#   well calibrated (less gain to over-apply). Reported as "performance
+#   against parameters", input as the floor.
+defaults:
+  - exp1_v7d2_v8c2_safe
+  - _self_
+
+data:
+  output_dir: ${auto_data:output_dir}/exp1-v7d2-v8c2-safe-f16d2
+
+model:
+  unet:
+    # Activation and norm stay exp1_v7d2_v8c2_safe's (relu, no batchnorm).
+    num_filters: 16
+    num_blocks: 2

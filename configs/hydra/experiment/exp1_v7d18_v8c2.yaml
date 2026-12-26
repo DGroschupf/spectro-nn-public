@@ -1,0 +1,76 @@
+# @package _global_
+# UNet at the thesis-objective optimum of both searches — search_arch_v7d trial #18's network with search_loss_v8c trial #2's loss and optimizer.
+# Use with: spectro train exp1_v7d18_v8c2
+#
+# WHY
+#   The searches ranked trials by the v8c objective, a weighted sum in which
+#   body NMAE is ~40 % of the score. Re-scored under the thesis form
+#   (results/search_rescore.py, 2026-09-25: recovery R = per-lesion |1 - RC| by
+#   size class and kidney |1 - RC|, each over the input's; mean per-case
+#   |1 - body RC| <= 0.10 and overshoot <= half the input's as tolerances),
+#   the finished trials of both studies rank:
+#     v7d #18  128 x 2, silu, patch 192, batch 2   R 0.294  body 0.097   <- this network
+#     v8c #2   64 x 5, patch 192 (the safe loss)    R 0.319  body 0.088   <- this loss
+#     v7d #2   128 x 4, relu, patch 160, batch 4    R 0.366  body 0.094   (safe's network)
+#   Only these three of 14 finished trials lie inside the tolerances. v8c #2
+#   is the loss winner for every body tolerance <= 0.12; the network winner
+#   flips between #18 and #2 with the tolerance. Same-network trials differ by
+#   ~0.01 in R but ~0.03 in body error, so the R ordering is solid and the
+#   feasibility of all three is inside noise.
+#   Per-epoch traces of both studies (re-scored pass by pass, epochs >= 200,
+#   20 passes each): inside the tolerances in 9 passes for v8c #2, 6 for
+#   v7d #18, 1 for v7d #2; median R 0.312 / 0.286 / 0.384. Re-selecting the
+#   checkpoint under the thesis form keeps v8c #2 the only v8c trial inside
+#   the tolerances (epoch 275 -> 290, R 0.319 -> 0.318).
+#
+# WHAT COMES FROM WHERE — one change against exp1_v7d2_v8c2_safe
+#   * network and crop: v7d #18 — depth 2 (21.7 M parameters against 362 M),
+#     silu, patch 192, batch 2. reference_patch_size stays 192, so each case is
+#     visited once per epoch at patch 192 and the optimizer takes the same
+#     number of steps per epoch as safe (N/2 in both);
+#   * loss, AdamW, weight decay, learning rate, one_cycle, checkpoint
+#     selection: inherited from safe, i.e. v8c #2's bundle. v7d #18's own
+#     learning rate was 5.02e-6 against v8c #2's 5.01e-6 — both sit at the
+#     search floor, so the learning rate does not conflict.
+#   The recipe is INHERITED through the defaults list, not copied.
+#
+# CAVEATS
+#   * The combination was never run: v7d #18 trained with v8b #0's loss and
+#     unregularised Adam (pct_start 0.3); v8c #2's loss was tuned on 64 x 5.
+#   * One seed. Checkpoint selection stays on the v8c objective (as safe's),
+#     so the pair differs in the network only. Re-selecting v7d checkpoints
+#     under the thesis form moved them by <= 30 epochs.
+#   * Against exp1_v7d2_v8c2_safe_d2 (128 x 2 on nuk): same depth, but relu,
+#     patch 160, batch 4 — this run is the searched configuration exactly.
+#
+# WHAT IT COSTS
+#   Memory ~59 GB (v7d's memory guard for #18) — a B200, not an A100-40.
+#   v7d #18 took 10.2 h for 300 epochs on the v1 cohort (349 training cases);
+#   on v2 (540) expect ~16-17 h.
+#
+# READING IT
+#   Paired against exp1_v7d2_v8c2_safe on the same val cases first (per-lesion
+#   RC by size, kidney and body RC per timepoint, overshoot), with the thesis
+#   form of results/search_rescore.py as the summary score. The test split
+#   only after the choice.
+defaults:
+  - exp1_v7d2_v8c2_safe
+  - _self_
+
+data:
+  output_dir: ${auto_data:output_dir}/exp1-v7d18-v8c2
+
+model:
+  unet:
+    # search_arch_v7d trial #18; filters and norm as safe's (128, no batchnorm).
+    num_blocks: 2
+    activation: silu
+
+training:
+  # search_arch_v7d trial #18.
+  batch_size: 2
+  patch_size: 192
+
+cropping:
+  patch_size: [192, 192, 192]
+  reference_patch_size: 192

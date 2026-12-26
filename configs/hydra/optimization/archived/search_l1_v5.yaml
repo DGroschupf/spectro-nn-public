@@ -1,0 +1,230 @@
+# UNet/L1 search — v5. Same objective as v4, repaired search machinery.
+#
+# WHY v5 EXISTS
+# v4 ran 164 trials over ~18 days and produced 9 COMPLETE trials. Its pruning
+# signal was broken: the trainer reported `val/loss_total`, the composite loss
+# evaluated with each trial's *own sampled weights*, and Hyperband compared that
+# number across trials. Trials that happened to sample small loss weights got a
+# small number for free. Measured on the v4 journal:
+#
+#   * intermediate value vs sampled pvc_l1_lesion_weight: rho = +0.73
+#     (one_cycle subset, n=49, p<0.001); kidney +0.47; boundary_rmse +0.41
+#   * intermediate value vs the study's own final objective: rho = +0.07
+#     (n=9, p=0.86) — the pruner was ranking on noise w.r.t. the objective
+#   * proof of confounding: warmup_fraction correlated with the rung-0 value at
+#     rho=+0.30 (p=0.04) among one_cycle trials, where that parameter is never
+#     read at all
+#
+# TPE then chased the pruner and walked *away* from the good region: over trials
+# 0-40 -> 120-200 the sampled medians moved kidney 0.171 -> 0.088, lesion
+# 0.124 -> 0.046, gaussblurred_gradient 0.72 -> 0.29, dice 0.52 -> 0.44 — while
+# the completed-trial evidence puts kidney at rho=-0.72 (p=0.03) and
+# gaussblurred_gradient at rho=-0.60 against the objective, i.e. higher is
+# better for both.
+#
+# WHAT CHANGED
+#   1. prune_reference_loss (new): a fixed weighting, identical for every trial,
+#      is what the pruner now sees. Same ruler for everyone.
+#   2. min_resource 1 -> 25. v4's rungs fired at epochs 1, 3, 9, 27, 81, 243;
+#      the epoch-1 rung alone cut 89 trials to 50 on one noisy number out of 300.
+#      v5 rungs land at 25, 75, 225.
+#   3. Search space 15 dims -> 12. Batch, patch and scheduler are pinned at the
+#      values the memory ceiling forces anyway, so TPE stops re-discovering it.
+#      Architecture stays searched, but only downward — see below.
+#   4. warmup_fraction dropped, lr_scheduler_pct_start searched instead — the
+#      former is inert for one_cycle (only warmup_cosine reads warmup_epochs),
+#      so v4 spent a whole dimension on a parameter with no effect.
+#
+# WHY THE ARCHITECTURE IS SEARCHED DOWNWARD ONLY
+# v4's own journal maps the feasible envelope exactly. Counting pre-flight OOM
+# prunes (probe fails, zero epochs run) per (filters/blocks/patch/batch):
+#
+#   128/5/192/4   -> works; 7 of the 9 COMPLETE trials live here
+#   128/5/160/4   -> works          128/4/192/4  -> works
+#   160/4/192/4   -> borderline (2 of 8 pre-flight OOM)
+#   160/5/192/4   -> 12/12 pre-flight OOM
+#   any/any/224/* -> 18/18 pre-flight OOM
+#   any/any/192/8 or /12 -> 20/20 pre-flight OOM
+#
+# 62 of 164 v4 trials (38%) were spent sampling points the hardware cannot run.
+# 128 filters x 5 blocks at 192^3 with batch 4 is the corner: doubling any one
+# axis OOMs. Those counts are hardware facts and hold regardless of the metric
+# bug, so the *upper* bound is solid.
+#
+# THE LOWER BOUND IS NOT. It is tempting to read "5 blocks beat 4" out of v4 —
+# median rung-0 value 0.069 vs 0.144 — but that is the broken metric talking.
+# Depth-4 trials happened to sample much larger loss weights (median kidney
+# 0.260 vs 0.081, lesion 0.114 vs 0.059), which inflates val/loss_total directly.
+# Residualising the rung-0 value on the sampled loss weights kills the effect
+# outright: raw rho=-0.57 (p<0.001) -> partial rho=+0.09 (p=0.41). Nothing.
+# On the clean signal — final objective, COMPLETE trials only — the two depth-4
+# runs place 3rd and 4th of 9, ahead of five of the seven depth-5 runs.
+#
+# So v5 searches model_num_filters {96, 128} x model_num_blocks {4, 5} — four
+# combinations, all memory-feasible, and with the fixed ruler in place the
+# comparison is finally meaningful. Nothing above 128 x 5 is offered: 160 at
+# depth 5 is a genuine OOM, and 160/4 was borderline, so the ceiling stays
+# closed while the floor opens.
+#
+# 96 filters is new territory. v4 sampled only {128, 160, 192}, so the _small
+# variant's width has never been measured against the full one; strictly smaller
+# than a known-good point, it cannot OOM. Depth <= 3 stays out — untested and a
+# larger step than this study should take in one move.
+#
+# Throughput is the real argument, not quality. At ~7 h/trial the search is
+# budget-bound, so if a cheaper architecture scores level it is strictly better:
+# more completed trials is worth more than any single architecture choice. TPE
+# will find that on its own now that the ruler is honest.
+#
+# Note the pre-flight probe only exercises a training step, not the fp32
+# full-volume evaluation, so probe-pass is necessary but not sufficient.
+enabled: true
+study_name: spectro-exp1-l1-search-v5
+n_trials: 1000
+timeout_seconds: 597600
+sampler: tpe
+pruner: hyperband
+storage: journal://${data.output_dir}/optuna/study.journal
+load_if_exists: true
+# Rungs at 25 / 75 / 225 epochs. A 300-epoch run has not separated by epoch 1.
+min_resource: 25
+max_resource: 300
+reduction_factor: 3
+multi_objective: false
+
+# The pruner's ruler: fixed for the whole study, so the number a trial reports
+# says something about the model rather than about the loss weights it drew.
+#
+# Shaped after objective_weights below rather than after the mid-point of the
+# search space, so the cheap per-epoch signal points at the expensive end-of-run
+# objective: body L1 stands in for body_nmae (the heaviest objective term, 2.0),
+# false_hotspot for false_positive (1.0), the kidney/lesion region L1 terms for
+# the kidney_rc / lesion_rc group, l1_other for background leakage (0.5).
+#
+# gaussblurred_gradient has no objective counterpart but carries a light 0.3 as
+# an image-quality regulariser: it was the second-strongest objective correlate
+# in v4 (rho=-0.60 overall, -0.67 against the recovery penalty), and a ruler made
+# only of L1 terms cannot tell an oversmoothed epoch from a sharp one. Non-zero
+# means it is computed rather than skipped, costing one Gaussian blur per
+# validation batch — the only real cost in this ruler.
+#
+# boundary_rmse and dice stay 0: no objective counterpart and no such
+# regularising role. A zero weight skips their computation entirely
+# (pvc.py:365), identically for every trial, which is all that comparability
+# requires.
+#
+# What matters for correctness is not which weights are chosen here but that
+# they are the SAME for every trial. Any consistent set fixes the v4 bug; this
+# set additionally points the signal at the objective.
+#
+# Requires the lesion_map tensor: weight_l1_kidney, weight_l1_lesion and
+# weight_false_hotspot are skipped when ``data.lesion_map_key`` is unset, which
+# would silently reduce this ruler to body/other L1. data=auto sets the key, and
+# the trainer warns if a run ever loses it.
+#
+# These weights are NOT trained on; they only score.
+prune_reference_loss:
+  pvc_weight: 1.0
+  dice_weight: 0.0
+  pvc:
+    weight_l1_body: 1.0
+    weight_l1_other: 0.25
+    weight_l1_kidney: 0.5
+    weight_l1_lesion: 0.5
+    weight_false_hotspot: 1.0
+    weight_boundary_rmse: 0.0
+    weight_gaussblurred_gradient: 0.3
+
+# Unchanged from v4 — the optimisation target itself was never the problem, and
+# keeping it identical is what makes v5 trials comparable to the v4 completions.
+objective_weights:
+  kidney_rc: 1.0
+  lesion_rc: 1.0
+  kidney_rc_hotcore: 0.5
+  lesion_rc_hotcore: 0.5
+  kidney_rc_voxel: 0.5
+  lesion_rc_voxel: 0.5
+  body_rc: 0.5
+  body_rc_voxel: 0.5
+  kidney_cnr_match: 0.5
+  lesion_cnr_match: 0.5
+  body_nmae: 2.0
+  global_nmae: 0.01
+  background: 0.5
+  false_positive: 1.0
+
+search_space:
+  # --- Optimizer / schedule (2 dims) ---
+  learning_rate:
+    min: 0.00001     # 1e-5
+    max: 0.00005     # 5e-5
+    log: true
+  # Replaces v4's warmup_fraction, which one_cycle never read. Range brackets
+  # the 0.3 schema default the v4 trials all silently ran with.
+  lr_scheduler_pct_start:
+    min: 0.05
+    max: 0.45
+
+  # --- Loss balance (8 dims) — the actual subject of this search ---
+  pvc_weight:
+    min: 0.9
+    max: 1.4
+  # v4 range was 0.4-0.65 and TPE drifted to the bottom of it chasing the broken
+  # prune metric, while the completed trials put dice at rho=-0.57 against the
+  # objective. Extended upward so the repaired search can test that.
+  dice_weight:
+    min: 0.4
+    max: 0.8
+  pvc_l1_other_weight:
+    min: 0.1
+    max: 0.5
+  # Strongest single objective signal in v4 (rho=-0.72, p=0.03: higher is
+  # better). Range kept wide — the point of v5 is to explore it honestly.
+  pvc_l1_kidney_weight:
+    min: 0.0
+    max: 0.5
+  # Only tendency where the broken prune metric and the objective agreed
+  # (higher = worse, rho=+0.48 against the denoise penalty). Narrowed from 0.5.
+  pvc_l1_lesion_weight:
+    min: 0.0
+    max: 0.25
+  pvc_boundary_rmse_weight:
+    min: 0.0
+    max: 0.1
+  pvc_false_hotspot_weight:
+    min: 0.0
+    max: 1.0
+  pvc_gaussblurred_gradient_weight:
+    min: 0.0
+    max: 1.0
+
+  # --- Architecture (2 dims) — downward only, see header ---
+  # {96, 128} x {4, 5} = four combinations. 128 x 5 is the known-good point and
+  # every other combination is strictly smaller than it, so none of them can
+  # pre-flight-OOM: this cannot reopen the sink that consumed 38% of v4. 96 is
+  # untested width, 4 is untested depth once the loss-weight confound is removed.
+  #
+  # Both are stepped so Optuna samples exactly the intended values rather than a
+  # continuous range: {96, 128} and {4, 5}.
+  #
+  # Divisibility holds for both depths at the pinned 192^3 patch (192 / 2^5 = 6,
+  # 192 / 2^4 = 12), so every sampled pair builds.
+  model_num_filters:
+    min: 96
+    max: 128
+    step: 32
+  model_num_blocks:
+    min: 4
+    max: 5
+    step: 1
+
+  # --- Deliberately NOT searched (see header) ---
+  # batch_size / patch_size / lr_scheduler_type are pinned in
+  # experiment/search_l1_v5.yaml: batch 8+ and patch 224 are unconditional OOMs,
+  # and one_cycle is fixed so lr_scheduler_pct_start is always live.
+  #
+  # search_patch_size stays false. It matters here that it is explicit: with
+  # model_num_blocks searched, resolved_patch_size_choices would otherwise
+  # auto-generate patches from the deepest sampled depth and start sampling
+  # patch size as a side effect of re-opening the architecture.
+  search_patch_size: false

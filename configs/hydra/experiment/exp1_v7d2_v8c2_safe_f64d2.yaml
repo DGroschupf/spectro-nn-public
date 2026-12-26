@@ -1,0 +1,45 @@
+# @package _global_
+# Small UNet — exp1_v7d2_v8c2_safe with 64 filters x 2 blocks, nothing else changed.
+# Use with: spectro train exp1_v7d2_v8c2_safe_f64d2
+#
+# WHY
+#   The third rung of a capacity ladder under ONE recipe: exp1_v7d2_v8c2_safe
+#   (128 x 4, 361 M parameters), exp1_v7d2_v8c2_safe_d2 (128 x 2, 21.7 M) and
+#   this run (64 x 2, 5.4 M). It asks how much of the correction a network
+#   that trains on a 40 GB card gives up. The searches say little: v8c found
+#   safe's loss on 64 x 5 (trial #2: lesion RC 1-5 ml 0.675, body RC 1.065,
+#   against 0.696 / 0.983 for the same loss on 128 x 4), v7d ranked depth 2
+#   above depth 4, and v7b's winner on the old cohort was 64 x 5. 64 filters
+#   AND depth 2 together were never trained. The recipe is INHERITED through
+#   the defaults list: data, loss, optimizer, schedule, batch, patch, crop and
+#   checkpoint selection are exp1_v7d2_v8c2_safe's.
+#
+# MEMORY — the reason for these numbers
+#   Activations scale with filters x patch^3 x batch and hardly with depth, so
+#   at patch 160 / batch 4 the closed-form model (docs/methods.md 11.3) gives
+#   34.4 GB for 64 filters (any depth), 52 GB for 96 x 2 and 68 GB for 128 x 2.
+#   64 x 2 is the largest width that keeps safe's batch and patch on an
+#   A100-40; the loss's intermediates and the full-volume validation pass come
+#   on top, so the fit is probable, not certain. If it OOMs, the next rung is
+#     spectro train exp1_v7d2_v8c2_safe_f64d2 model.unet.num_filters=48 \
+#       data.output_dir=<its own dir>            (3.1 M parameters, ~26 GB)
+#   — no new file. Mixed precision or batch 2 would also fit but change the
+#   recipe, and with it the comparison.
+#
+# READING IT
+#   As exp1_v7d2_v8c2_safe_d2's header: paired against safe on the same cases,
+#   per-lesion RC by size class, kidney and body RC per timepoint, overshoot,
+#   with confidence intervals. Safe stays the main model; the ladder is
+#   reported as "performance against parameters" with the input as the floor.
+defaults:
+  - exp1_v7d2_v8c2_safe
+  - _self_
+
+data:
+  output_dir: ${auto_data:output_dir}/exp1-v7d2-v8c2-safe-f64d2
+
+model:
+  unet:
+    # Activation and norm stay exp1_v7d2_v8c2_safe's (relu, no batchnorm).
+    num_filters: 64
+    num_blocks: 2

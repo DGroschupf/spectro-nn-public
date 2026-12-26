@@ -1,0 +1,49 @@
+# @package _global_
+# UNet single training — exp1_v7d2_v8c2_safe with the loss replaced by a plain body L1.
+# Use with: spectro train exp1_v7d2_l1body_adamw
+#
+# The loss-only counterpart of the safe run. exp1_v7d2_l1body (the baseline of
+# the v7d #2 comparison set) keeps v7d #2's own optimizer (Adam, lr 1.44e-5, no
+# decay, pct_start 0.3), so against the safe run it differs in the loss AND the
+# optimizer. This preset inherits the safe preset whole — network, patch, batch,
+# crop, AdamW, learning rate 5.01e-6, weight decay 5.2e-5, pct_start 0.1236,
+# gradient clipping, epochs, objective, checkpoint selection, cohort — and
+# changes the loss only, so the pair isolates the composite loss.
+#
+# THE LOSS
+#   Mean absolute error over body voxels, as in exp1_v7d2_l1body: weight_l1_body
+#   1, every other weight and the Dice weight 0. The loss is the only override
+#   below; the optimizer block is inherited and must stay so.
+#
+# CAVEAT
+#   The AdamW setting was tuned under the composite loss (search_loss_v8c #2).
+#   Under a plain L1 loss it is a transferred setting, not a tuned one, the same
+#   way v7d #2's Adam learning rate was transferred to exp1_v7d2_l1body.
+#
+# Nothing constrains the prediction outside the body here. The objective's
+# background term reports the leakage; the body mask removes it at inference.
+defaults:
+  - exp1_v7d2_v8c2_safe
+  - _self_
+
+data:
+  output_dir: ${auto_data:output_dir}/exp1-v7d2-l1body-adamw
+
+losses:
+  pvc_weight: 1.0
+  dice_weight: 0.0
+  pvc:
+    region_normalized_l1: true
+    weight_l1_body: 1.0
+    weight_l1_other: 0.0
+    weight_l1_kidney: 0.0
+    weight_l1_lesion: 0.0
+    weight_l2_body: 0.0
+    weight_l2_other: 0.0
+    weight_l2_kidney: 0.0
+    weight_l2_lesion: 0.0
+    weight_boundary_rmse: 0.0
+    weight_false_hotspot: 0.0
+    weight_gaussblurred_gradient: 0.0
+    weight_metabolic_fidelity: 0.0
+    weight_focal_frequency: 0.0

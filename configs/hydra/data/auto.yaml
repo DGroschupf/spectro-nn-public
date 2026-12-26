@@ -1,0 +1,30 @@
+# Auto-detected dataset locations.
+# Resolves at compose time to the known site (cluster / nuk / mac) whose
+# training_data_root exists on this host, else to `local` — the SPECTRO_HOME
+# workspace (default ~/spectro-nn) any other machine uses; SPECTRO_HOME set
+# always means `local` (see spectro_nn.config.data_locations). No need to pass
+# data=... by hand. Split paths (train/val/test) are derived from
+# training_data_root/training_data by DataConfig.
+training_data_root: ${auto_data:training_data_root}
+training_data: ${auto_data:training_data}
+output_dir: ${auto_data:output_dir}
+# One interpolation per leaf on purpose: a preset that sets
+# `data: {volumes: {target: smi_map}}` merges onto this node leaf by leaf, so
+# the other roles survive. A single `volumes: ${auto_data:volumes}` would be
+# *replaced* wholesale by the preset's partial block.
+volumes:
+  input: ${auto_data:volumes.input}
+  target: ${auto_data:volumes.target}
+  seg: ${auto_data:volumes.seg}
+  body_mask: ${auto_data:volumes.body_mask}
+  lesion_map: ${auto_data:volumes.lesion_map}
+  passthrough: ${auto_data:volumes.passthrough}
+check:
+  mode: ${auto_data:check.mode}
+  max_patients: ${auto_data:check.max_patients}
+  splits: ${auto_data:check.splits}
+  require_kidney_labels: ${auto_data:check.require_kidney_labels}
+  require_non_empty_body_mask: ${auto_data:check.require_non_empty_body_mask}
+  allow_all_zero_roles: ${auto_data:check.allow_all_zero_roles}
+  target_value_range: ${auto_data:check.target_value_range}
+  fail_on_warning: ${auto_data:check.fail_on_warning}

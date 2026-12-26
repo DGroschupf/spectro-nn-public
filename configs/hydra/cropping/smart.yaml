@@ -1,0 +1,21 @@
+# Smart foreground-biased random cropping (default).
+enabled: true
+strategy: smart
+# Patch geometry. `cubic` crops patch_size on every axis — the historical
+# behaviour, and what every study before this field ran, so it is stated
+# explicitly here rather than left to the schema default. See
+# configs/hydra/cropping/z_slider.yaml for the alternative.
+patch_geometry: cubic
+# Data-per-epoch equalisation across patch sizes. `null` = one crop per
+# patient per epoch, the historical behaviour, which is correct whenever the
+# patch size is fixed. Set it (to the patch the epoch budget was tuned for)
+# only when a study SEARCHES patch size — see
+# configs/hydra/optimization/archived/search_arch_v7.yaml.
+reference_patch_size: null
+patch_size: [64, 64, 64]
+foreground_prob: 0.7
+# label_key / aimed_label_key are canonical batch roles (input / target / seg /
+# body_mask / lesion_map), never disk keys — enforced by CroppingConfig.
+label_key: body_mask
+aimed_label_key: seg
+kidney_labels: [2, 3]

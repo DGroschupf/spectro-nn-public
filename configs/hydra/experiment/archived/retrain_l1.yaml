@@ -1,0 +1,28 @@
+# @package _global_
+# Retrain configuration using the best hyperparameters found by the optuna search.
+# Use with: spectro train +experiment=retrain_l1 data.training_data=<new_dataset>
+
+defaults:
+  - override /model: unet
+  - override /losses: l1
+  - override /cropping: aimed_lesion
+
+data:
+  # The output folder will be placed inside your machine's base output directory.
+  output_dir: ${auto_data:output_dir}/exp1-l1-retrain-latest
+
+training:
+  num_epochs: 1000
+  learning_rate: 0.00014644490567355272
+  gradient_clip_norm: 0.19633571225082885
+  lr_scheduler:
+    scheduler_type: cosine
+    warmup_epochs: 0
+
+losses:
+  pvc_weight: 0.6853028178057198
+  dice_weight: 0.6413797422837373
+  pvc:
+    weight_l1_body: 0.10210657392891957
+    weight_l1_other: 0.163317305036947
+    weight_boundary_rmse: 0.00012941398720170796

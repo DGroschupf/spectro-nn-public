@@ -1,0 +1,42 @@
+# @package _global_
+# UNet fine-tune of safe, loss unchanged — the control of the lesion-balance runs.
+# Use with: spectro train exp1_v7d2_v8c2_safe_ft
+#
+# WHY
+#   The lesion-balance presets (exp1_v7d2_v8c2_safe_ft_balance01 / _balance05 /
+#   _balance25) fine-tune safe's best_model for 40 epochs with one term added.
+#   A fine-tune restarts the learning-rate cycle and anneals a checkpoint that
+#   was picked at epoch 155 of 300, where the one-cycle rate was still ~3e-5, so
+#   it changes safe even without the term. This preset is that fine-tune with
+#   safe's loss, unchanged: whatever the balance runs do beyond it is the term.
+#
+# WHAT CHANGES — against exp1_v7d2_v8c2_safe
+#   * training.init_from_checkpoint: safe's best_model.pt (weights only, not a
+#     resume; the normalisation statistics of the same cohort are identical);
+#   * training.num_epochs 300 -> 40, learning_rate 5.0e-6 -> 5.0e-7: with the
+#     inherited one-cycle factor 10 the peak rate is 5e-6, a tenth of safe's;
+#   * evaluation.final_test_after_training on, as every run of this series.
+#   Network, crop, optimizer, schedule shape, loss weights, objective and
+#   checkpoint selection are safe's.
+#
+# READING
+#   Score on the coupled test like the others (infer-eval with
+#   data.training_data=..._v2_coupledtest, results/ring_overshoot_compare.py,
+#   results/per_lesion_ring.py). The body level of every checkpoint of this UNet
+#   wanders by sd 0.08-0.13 between epochs, so read lesion and ring numbers next
+#   to the level and with the val-calibrated level (results/calibrated_whatif.py).
+#   One seed.
+defaults:
+  - exp1_v7d2_v8c2_safe
+  - _self_
+
+data:
+  output_dir: ${auto_data:output_dir}/exp1-v7d2-v8c2-safe-ft
+
+training:
+  num_epochs: 40
+  learning_rate: 5.0e-7
+  init_from_checkpoint: ${auto_data:output_dir}/exp1-v7d2-v8c2-safe/checkpoints/best_model.pt
+
+evaluation:
+  final_test_after_training: true

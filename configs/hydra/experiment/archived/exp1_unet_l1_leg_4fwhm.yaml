@@ -1,0 +1,40 @@
+# @package _global_
+# UNet / L1 body-only denoiser on the noise-variant β=0.05 dataset.
+# Uses aimed cropping biased toward kidneys and organ/bone targets.
+#
+# Run with:
+#   spectro train +experiment=exp1_unet_l1_leg
+#   spectro train +experiment=exp1_unet_l1_leg data=cluster   # explicit machine
+
+defaults:
+  - override /model: unet
+  - override /losses: l1
+  - override /cropping: aimed
+
+data:
+  output_dir: ${auto_data:output_dir}/legacy-l1-unet-new-data-4fwhm
+
+input_normalization:
+  clip_to_unit_range: false
+
+training:
+  patch_size: 128
+  batch_size: 8
+  early_stopping_patience: 200
+  lr_scheduler:
+    scheduler_type: one_cycle
+    warmup_epochs: 0
+    max_lr_factor: 1.0
+    pct_start: 0.3
+
+cropping:
+  patch_size: [128, 128, 128]
+
+evaluation:
+  use_shifted_window_inference: true
+  cpu_stage_base_prediction_for_shifted_inference: true
+  val_after_training: true
+  final_test_after_training: true
+
+optimization:
+  enabled: false

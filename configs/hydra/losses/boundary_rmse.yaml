@@ -1,0 +1,8 @@
+# Boundary-RMSE-only objective: one-voxel boundary shell fidelity, nothing else.
+pvc_weight: 1.0
+dice_weight: 0.0
+pvc:
+  weight_l1_body: 0.0
+  weight_l1_other: 0.0
+  weight_boundary_rmse: 1.0
+  selected_indices: null

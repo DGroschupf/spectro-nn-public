@@ -1,0 +1,50 @@
+# @package _global_
+# AUTO-GENERATED from raw journal via write_retrain_config.py logic (+v4 loss-term mappings).
+# Source journal: ~/Downloads/study.journal
+# Source study: spectro-exp1-l1-search-v4
+# Best trial: #6  objective=4.945596  (2/12 complete)
+defaults:
+- override /model: unet
+- override /losses: l1
+data:
+  output_dir: ${auto_data:output_dir}/exp1-l1-new-data-search-result-small-scale
+training:
+  num_epochs: 1000
+  early_stopping_patience: 300
+  batch_size: 4
+  use_amp: true
+  lr_scheduler:
+    scheduler_type: one_cycle
+    max_lr_factor: 1.0
+    pct_start: 0.025
+    warmup_epochs: 88
+  learning_rate: 1.3083311508052607e-05
+  patch_size: 192
+tracking:
+  allow_overwrite: true
+cropping:
+  patch_size:
+  - 192
+  - 192
+  - 192
+evaluation:
+  use_shifted_window_inference: true
+  cpu_stage_base_prediction_for_shifted_inference: true
+  val_after_training: true
+  final_test_after_training: true
+losses:
+  pvc_weight: 1.147790884468645
+  dice_weight: 0.5401293618682346
+  pvc:
+    weight_l1_other: 0.2886275005552116
+    weight_l1_kidney: 0.08989803892893222
+    weight_l1_lesion: 0.004942471370170842
+    weight_false_hotspot: 0.7876818609181578
+    weight_boundary_rmse: 0.08860520850169339
+    weight_gaussblurred_gradient: 0.7789833670843725
+model:
+  unet:
+    num_filters: 128
+    num_blocks: 5
+optimization:
+  enabled: false

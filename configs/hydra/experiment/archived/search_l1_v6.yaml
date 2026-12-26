@@ -1,0 +1,51 @@
+# @package _global_
+# UNet/L1 search v6 — v5 with a wider, coupled architecture search plus a
+# live memory-aware clamp. Preheated from v5's 11 COMPLETE trials via
+# scripts/seed_v6_from_v5.py.
+# Use with: spectro optimize +experiment=search_l1_v6
+#
+# The reasoning behind every change lives in optimization/archived/search_l1_v6.yaml.
+# In one line: v5's own data (11 completions, best at 96 filters / 5 blocks)
+# points toward smaller models, and v5 never tested below {96,128} x {4,5}, so
+# v6 opens filters down to 64 and blocks down to 2, with filters allowed up to
+# 256 only at depth <= 2 (a shallow bottleneck is cheap regardless of width).
+defaults:
+  - override /model: unet
+  - override /losses: l1
+  - override /optimization: archived/search_l1_v6
+  - override /cropping: smart
+
+data:
+  output_dir: ${auto_data:output_dir}/exp1-search-l1-v6
+
+model:
+  unet:
+    # Fallback only — Optuna overrides both per trial across the ranges in
+    # optimization/archived/search_l1_v6.yaml. 128x5 was v5's known-good corner; kept
+    # here only so a run without search-space suggestion still builds.
+    num_filters: 128
+    num_blocks: 5
+    use_batchnorm: false
+
+training:
+  num_epochs: 300
+  # Pinned: unchanged from v5 — batch/patch feasibility depends on filters and
+  # blocks jointly (see optimization/archived/search_l1_v6.yaml's memory-frontier
+  # clamp), but batch 8+ and patch 224+ were unconditional OOMs in v4 at every
+  # architecture tried, well below what v6's widened filters would need.
+  batch_size: 4
+  patch_size: 192
+  gradient_clip_norm: 0.5 # negligible impact, fix as safety net
+  lr_scheduler:
+    # Unchanged from v5: one_cycle led cosine/warmup_cosine at every rung.
+    scheduler_type: one_cycle
+  # Unchanged from v5: compile artifacts are not freed between trials.
+  compile_model: false
+
+cropping:
+  # Matches training.patch_size; not searched.
+  patch_size: [192, 192, 192]
+
+evaluation:
+  # Full-volume validation every 5 epochs (the cadence the search ran with).
+  validate_every_n_epochs: 5

@@ -1,0 +1,117 @@
+# @package _global_
+# CAVEAT (2026-09 audit): runs of this preset trained before the rho_map
+# normalisation fix fed a constant second input channel (HU window applied
+# to a g/cm3 density map, see docs/hydra.md) and are effectively
+# single-channel models — not comparable with runs after the fix.
+# Refreshed body-masked best-trial config: same recipe as
+# hyper_l1_v4_best_unet_smi_map_body_masked, but with the hyperparameters of
+# the *current* best trial of study spectro-exp1-l1-search-v4.
+#
+#   spectro train +experiment=hyper_l1_v4_t96_best_unet_smi_map_body_masked_all_timepoints
+#
+# WHY A NEW FILE
+# The study kept running after the sibling config was written. At 164 trials
+# (9 COMPLETE, 138 PRUNED, 7 FAIL, 10 still RUNNING at the time of writing)
+# the best completed trial is now #96 with objective 4.357, ahead of trial #6
+# (4.946) which the sibling config froze. The sibling is kept untouched so its
+# already-trained runs stay reproducible and the two are comparable head to
+# head.
+#
+# Trial #96 vs trial #6 (objective is minimized; recovery_penalty +
+# denoise_penalty):
+#   objective            4.3574   <- 4.9456
+#   recovery_penalty     3.8355   <- 4.0972
+#   denoise_penalty      0.5219   <- 0.8484
+#   learning_rate        2.13e-05 <- 1.31e-05
+#   pvc_weight           1.3105   <- 1.1478
+#   dice_weight          0.5073   <- 0.5401
+#   l1_other             0.2037   <- 0.2886
+#   l1_kidney            0.0711   <- 0.0899
+#   l1_lesion            0.000304 <- 0.004942
+#   false_hotspot        0.6699   <- 0.7877
+#   boundary_rmse        0.0103   <- 0.0886
+#   gaussblurred_grad    0.4611   <- 0.7790
+#   warmup_fraction      0.0710   <- 0.0884
+# Architecture (128 filters x 5 blocks), batch_size 4, patch_size 192 and the
+# one_cycle scheduler are identical in both trials — the search has converged
+# on that region. The gain comes from the loss balance: the denoising side got
+# cheaper (gaussblurred_gradient and false_hotspot both down) while the overall
+# pvc_weight went up, and the learning rate moved up ~1.6x.
+#
+# CAVEAT on false_hotspot / gaussblurred_gradient: the sibling config's header
+# claims those two must stay in the 0.70-0.85 band or the network hallucinates
+# uptake. Trial #96 sits below that band (0.67 / 0.46) and still scores better
+# on both penalty components, so the band was a trial-#6-shaped observation,
+# not a law. Still worth eyeballing the predicted volumes for spurious hot
+# spots before trusting this run over the sibling.
+#
+# Masking semantics are unchanged from the sibling: masking runs *after* input
+# normalization, so the persisted percentile stats and their inverse are
+# identical to the unmasked run, and the same masking is applied in evaluation
+# and inference (npz mode). The target (smi_map) is untouched.
+#
+# Dataset (data=auto, lesion_map_key=lesion_maps) and `smart` cropping are
+# unchanged from the parent config.
+
+defaults:
+  - override /model: unet
+  - override /losses: l1
+  - override /cropping: smart
+
+data:
+  training_data: pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu_all_timepoints
+  output_dir: ${auto_data:output_dir}/exp1-l1-best-v4-t96-search-4fwhm-smi-map-body-masked-all-timepoints
+  volumes:
+    target: smi_map
+    passthrough:
+      - smi_map
+
+model:
+  unet:
+    num_filters: 128
+    num_blocks: 5
+    use_batchnorm: false
+
+input_normalization:
+  clip_to_unit_range: false
+  zero_outside_body: true
+
+training:
+  num_epochs: 1000
+  batch_size: 4
+  num_workers: 4
+  patch_size: 192
+  early_stopping_patience: 500
+  learning_rate: 0.000021330089324065662
+  gradient_clip_norm: 0.5
+  lr_scheduler:
+    scheduler_type: one_cycle
+    warmup_epochs: 71
+    pct_start: 0.3
+  compile_model: false
+
+cropping:
+  patch_size: [192, 192, 192]
+
+losses:
+  pvc_weight: 1.3105066232356553
+  dice_weight: 0.5072802744021242
+  pvc:
+    # Weights below were searched with the legacy whole-patch L1 denominator;
+    # keep it so this preset reproduces the trial (see PVCLossConfig).
+    region_normalized_l1: false
+    weight_l1_body: 1.0
+    weight_l1_kidney: 0.07105910766721499
+    weight_l1_lesion: 0.00030438343797553613
+    weight_l1_other: 0.20366706830660763
+    weight_boundary_rmse: 0.01034245903345624
+    weight_false_hotspot: 0.6698794089771947
+    weight_gaussblurred_gradient: 0.4610935761608186
+
+evaluation:
+  full_volume_inference: true
+  use_shifted_window_inference: true
+  cpu_stage_base_prediction_for_shifted_inference: true
+  inference_overlap: 0.5
+  val_after_training: true
+  final_test_after_training: true

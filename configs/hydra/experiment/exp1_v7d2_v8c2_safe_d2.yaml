@@ -1,0 +1,56 @@
+# @package _global_
+# Depth-2 UNet — exp1_v7d2_v8c2_safe with num_blocks 2 (128 × 2) and nothing else changed.
+# Use with: spectro train exp1_v7d2_v8c2_safe_d2
+#
+# WHY
+#   search_arch_v7d ranked its depth-2 networks at the top (smoothed selection
+#   values, journal 2026-09-24): #18 128 x 2, patch 192, batch 2 — 1.565;
+#   #8 128 x 2, patch 128, batch 2 — 1.648; against #2's 1.694 (128 x 4, patch
+#   160, batch 4 — the network of the whole comparison set). #14 repeats #8's
+#   network at 1.744, so one seed moves the value by ~0.1 and the depth-2
+#   finishes bracket the depth-4 one. 128 x 2 has 21.7 M parameters against
+#   362 M. This run asks whether the comparison set's capacity is needed at
+#   all: the same data, loss, optimizer, schedule, crop geometry and
+#   checkpoint selection as exp1_v7d2_v8c2_safe, depth 4 -> 2, nothing else.
+#   The recipe is INHERITED through the defaults list, not copied.
+#
+# WHAT IT COSTS
+#   Not time: v7d's epochs took 2.0-2.4 min for every network it finished
+#   (the full-resolution level dominates), so expect about safe's 3.4 min per
+#   epoch on the v2 cohort. Memory: the closed-form model of docs/methods.md
+#   11.3 puts the training step at ~68 GB against safe's ~73 GB — a B200 or an
+#   80 GB card. Not an A100-40: batch 2 (~34 GB) or mixed precision would fit,
+#   but either changes the recipe and the comparison with it.
+#
+# READING IT
+#   Paired against exp1_v7d2_v8c2_safe on the same cases (val first:
+#   checkpoints/evaluation/val/per_sample_metrics.json; the test split only
+#   after one model is chosen): per-lesion RC by size class, kidney and body
+#   RC per timepoint, overshoot. The rule, fixed before the run: safe stays the
+#   main model and this is an equivalence test. It replaces safe only if it
+#   wins lesion recovery AND body level with paired confidence intervals clear
+#   of zero — one seed each, so differences below ~0.05-0.1 on the objective
+#   are noise.
+#
+# ANOTHER SIZE — no new file needed
+#   spectro train exp1_v7d2_v8c2_safe_d2 model.unet.num_filters=96 \
+#     data.output_dir=<its own dir>
+#   96 x 2: 12.2 M parameters, ~52 GB; v7d #7 (96 x 2, patch 160, batch 2)
+#   finished at 1.717.
+#
+# CAVEAT
+#   Code from b52f22a on masks validation predictions to the body, so the
+#   objective's background term is 0 during checkpoint selection here; safe
+#   was selected with the term live. It barely moved v7d's ranking (rho 0.98).
+defaults:
+  - exp1_v7d2_v8c2_safe
+  - _self_
+
+data:
+  output_dir: ${auto_data:output_dir}/exp1-v7d2-v8c2-safe-d2
+
+model:
+  unet:
+    # search_arch_v7d's depth-2 winners; filters, activation and norm stay
+    # exp1_v7d2_v8c2_safe's (128, relu, no batchnorm).
+    num_blocks: 2

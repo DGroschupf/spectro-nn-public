@@ -1,0 +1,19 @@
+# @package _global_
+# Refined SwinUNETR/L1 search v4 — adapted to GPU-feasible arch region.
+# Use with: spectro optimize +experiment=search_swinunetr
+defaults:
+  - override /model: swinunetr
+  - override /losses: l1
+  - override /optimization: archived/search_swinunetr
+  - override /cropping: smart
+
+data:
+  output_dir: ${auto_data:output_dir}/exp1-search-swinunetr-v4
+
+training:
+  num_epochs: 150
+  gradient_clip_norm: 0.5
+  compile_model: false
+
+cropping:
+  patch_size: [64, 64, 64]

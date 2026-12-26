@@ -1,0 +1,81 @@
+# @package _global_
+# UNet loss-balance search v8b — STAGE 2 restart: search loss, architecture fixed.
+# Use with: spectro optimize +experiment=search_loss_v8b
+#
+# Identical to search_loss_v8 except for the optimization preset (single ASHA
+# rung at 180 instead of Hyperband 60/180, three bounds widened, the repaired
+# objective — per-lesion recovery term, kidney-free false-positive term,
+# contrast recovery dropped — and the pruner ranking on that full objective)
+# and the output dir. The study is seeded by re-running v8's best
+# configurations under the new objective; see the bottom of
+# optimization/archived/search_loss_v8b.yaml for the command and why copying scores
+# is not an option.
+#
+# Stage 1 was experiment=search_arch_v7 (study spectro-exp1-arch-search-v7b).
+# Its winner is pinned below: 64 filters x 5 blocks, patch 192, batch 4.
+defaults:
+  - override /model: unet
+  - override /losses: l1
+  - override /optimization: archived/search_loss_v8b
+  - override /cropping: smart
+
+data:
+  output_dir: ${auto_data:output_dir}/exp1-search-loss-v8b
+
+model:
+  unet:
+    # PINNED, NOT SEARCHED — search_arch_v7b's winner (64x5, leaky_relu,
+    # patch 192, batch 4). Deep-and-narrow beat every wider net at every
+    # depth; activation made no measurable difference.
+    num_filters: 64
+    num_blocks: 5
+    use_batchnorm: false
+    activation: leaky_relu
+
+training:
+  num_epochs: 300
+  # Pinned to stage 1's winning corner (patch 192 = full in-plane extent;
+  # batch 4 finished ahead of batch 2 on the same architecture).
+  batch_size: 4
+  patch_size: 192
+  gradient_clip_norm: 0.5 # negligible impact, fix as safety net
+  lr_scheduler:
+    # Unchanged from v5..v8: one_cycle led cosine/warmup_cosine at every rung.
+    scheduler_type: one_cycle
+  # Unchanged from v5..v8: compile artifacts are not freed between trials.
+  compile_model: false
+
+cropping:
+  # Matches training.patch_size; not searched.
+  patch_size: [192, 192, 192]
+
+losses:
+  # pvc_weight is NOT searched (see optimization/archived/search_loss_v8.yaml: PVCLoss
+  # anchors weight_l1_body at 1.0, so pvc_weight only restates the PVC:Dice
+  # ratio dice_weight already sets). Restated here so the pin is visible.
+  pvc_weight: 1.0
+
+evaluation:
+  # Full-volume validation every 5 epochs (the cadence the searches ran with).
+  # Every pass scores the whole validation split — all patients, all of their
+  # lesions — with the same full-volume inference the final evaluation uses,
+  # and the per-lesion term pools every lesion of every patient, so a patient
+  # with many small lesions already carries the weight its lesions deserve;
+  # nothing is hand-picked.
+  validate_every_n_epochs: 5
+  # Unchanged from v8: best_model, early stopping and the pruner value are the
+  # MEDIAN of the last 3 validation passes. v8 confirmed it does what it was
+  # added for — objective-vs-minimum rank rho dropped from 0.95 (v7b, raw
+  # minimum) to 0.71.
+  selection_smoothing_window: 3
+  # Tier-1 patch validation is observability only (never selection) and its
+  # dataset is uncached, so it would reload every validation volume every
+  # epoch. A search reads neither the patch curve nor the train/val gap.
+  fast_validation:
+    enabled: false
+  # Must match search_arch_v7's and v8's; stated explicitly so a future
+  # default change cannot silently split the stages. Both are what make the
+  # per-epoch objective identical to the final one: full-volume inference
+  # (no shifted second pass, no renormalisation) on the val split.
+  full_volume_inference: true
+  val_after_training: true

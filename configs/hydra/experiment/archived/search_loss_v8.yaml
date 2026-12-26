@@ -1,0 +1,86 @@
+# @package _global_
+# UNet loss-balance search v8 — STAGE 2: search loss, architecture fixed.
+# Use with: spectro optimize +experiment=search_loss_v8
+#
+# Stage 1 was experiment=search_arch_v7 (study spectro-exp1-arch-search-v7b,
+# 42 trials, cancelled 2026-09-07 once the sampler had converged). Its winner
+# is pinned below: 64 filters x 5 blocks, patch 192, batch 4. Every one of the
+# seven best finished trials was that shape (steady-state score 1.10 .. 1.27
+# against 1.26 .. 1.30 for 128x4 and >= 1.27 for any smaller patch); activation
+# made no difference (ReLU, leaky ReLU and SiLU all in the top four).
+#
+# Two lessons from that study shape this one, both explained where they sit:
+# evaluation.selection_smoothing_window below, and the rung change in
+# optimization/archived/search_loss_v8.yaml.
+#
+# The reasoning behind every change lives in optimization/archived/search_loss_v8.yaml.
+# In one line: L1 alone is minimised by regressing toward the local mean, which
+# undershoots peak activity and drives RC away from 1 — the exact quantity the
+# objective penalises — so v8 offers the sampler an error-scaled ruler per
+# region and lets it find the L1/L2 trade rather than assuming one.
+defaults:
+  - override /model: unet
+  - override /losses: l1
+  - override /optimization: archived/search_loss_v8
+  - override /cropping: smart
+
+data:
+  output_dir: ${auto_data:output_dir}/exp1-search-loss-v8
+
+model:
+  unet:
+    # PINNED, NOT SEARCHED — search_arch_v7b's winner (trial #19: 64x5,
+    # leaky_relu, patch 192, batch 4, lr 6.4e-5, objective 1.179, steady-state
+    # 1.10). Deep-and-narrow beat every wider net at every depth; see the
+    # header. Activation is a free choice — leaky_relu is #19's, nothing more.
+    num_filters: 64
+    num_blocks: 5
+    use_batchnorm: false
+    activation: leaky_relu
+
+training:
+  num_epochs: 300
+  # Pinned to stage 1's winning corner. Patch 192 (the full in-plane extent)
+  # beat 128 / 160 by >= 0.15 and 64 by >= 0.3; batch 4 finished ahead of
+  # batch 2 (1.13 vs 1.20 mean steady-state) on the same architecture.
+  batch_size: 4
+  patch_size: 192
+  gradient_clip_norm: 0.5 # negligible impact, fix as safety net
+  lr_scheduler:
+    # Unchanged from v5/v6: one_cycle led cosine/warmup_cosine at every rung.
+    scheduler_type: one_cycle
+  # Unchanged from v5/v6: compile artifacts are not freed between trials.
+  compile_model: false
+
+cropping:
+  # Matches training.patch_size; not searched.
+  patch_size: [192, 192, 192]
+
+losses:
+  # pvc_weight is NO LONGER searched (see optimization/archived/search_loss_v8.yaml):
+  # PVCLoss anchors weight_l1_body at 1.0, so pvc_weight only sets the PVC:Dice
+  # ratio that dice_weight already sets, and the leftover overall scale is
+  # absorbed by the searched learning rate. Fixing it at 1.0 removes a
+  # non-identifiable direction that TPE would otherwise spend budget mapping.
+  # This restates losses/l1.yaml's value so the pin is visible where the stage
+  # is defined rather than only in the composed default.
+  pvc_weight: 1.0
+
+evaluation:
+  # Full-volume validation every 5 epochs (the cadence the searches ran with).
+  validate_every_n_epochs: 5
+  # NEW for v8. best_model, early stopping and the value reported to the
+  # pruner are the MEDIAN of the last 3 validation passes (15 epochs), not the
+  # single latest pass. In v7b one pass jumped by 0.46 (epochs 0-50), 0.29,
+  # 0.20 (100-150) between consecutive checks while the finished trials
+  # spanned only 0.18, so the raw minimum crowned the luckiest dip: every
+  # objective sat at min + 0.16..0.23 (rank rho 0.95 with the minimum, 0.41
+  # with the last-50-epoch mean), and two identical configs (#22 / #23) came
+  # out 0.4 apart. Three passes is the smallest window that damps a single
+  # outlier check without lagging the plateau by more than 10 epochs.
+  selection_smoothing_window: 3
+  # Must match search_arch_v7's: the two stages only compose if stage 2 scores
+  # the objective the same way stage 1 did. Both are schema defaults; stated
+  # explicitly so a future default change cannot silently split the stages.
+  full_volume_inference: true
+  val_after_training: true

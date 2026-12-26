@@ -1,0 +1,63 @@
+# @package _global_
+# UNet safe + transport — exp1_v7d2_v8c2_safe with the multi-scale transport distance added to its loss.
+# Use with: spectro train exp1_v7d2_v8c2_safe_transport
+#
+# WHY
+#   safe recovers the lesions (thesis: mean RC 0.67 for 1-5 ml, 0.93 for
+#   >= 10 ml) but creates activity around them: summed over each lesion and
+#   its 3-voxel ring it predicts 1.41 times the reference (1.68 at 168 h),
+#   the reconstruction 1.09 (coupled test, 2026-10-20). 91 % of the excess
+#   sits in the bone part of the ring, where the density map shows no lesion,
+#   and the body level falls at 168 h (RC 0.87). Its loss is in absolute
+#   activity: on its own val predictions it is 1.65 at 24 h and 0.12 at
+#   168 h (medians of 28 cases), so the late time points barely train. In the
+#   transport distance safe beats the reconstruction at 24 h (0.040 vs 0.064)
+#   and 48 h (0.059 vs 0.096), ties at 72 h (0.155 vs 0.146) and is worse at
+#   168 h (0.279 vs 0.211).
+#   exp1_v7d2_v8c2_safe_ringovershoot charged the ring's overshoot alone: the
+#   ring was corrected, but the lesions gave it back (RC 0.82 -> 0.64). The
+#   transport distance does not charge the ring for holding activity, it
+#   charges activity that is created or deleted, and moving it a short way —
+#   from the ring into the lesion — is cheap.
+#
+# WHAT CHANGES — one thing against safe
+#   * losses.pvc.weight_transport 0 -> 5.8:
+#       per crop, sum|d| + sum_s s * sum|G_s * d| + 16 * |sum d| over
+#       (1 + 1 + 2 + 4 + 8 + 16) * sum(target), d = (pred - target) * body,
+#       s = 1, 2, 4, 8 voxels (4-32 mm) (core.losses.transport).
+#     The weight sets the transport term equal to all of safe's loss at
+#     safe's own solution: on safe's val predictions of the 28 discussion
+#     cases (patients 001, 010, 047, 052, 097, 118, 146) the medians are 0.759
+#     (safe's composite loss) and 0.131 (transport), 0.759 / 0.131 = 5.8. The
+#     transport term is scale-free and safe's terms are not, so its share is
+#     about 12 % at 24 h and over 90 % at 168 h — where safe is worst.
+#   Everything else is safe's, inherited: network, crop, optimizer, schedule,
+#   the other loss weights, the objective and checkpoint selection.
+#
+# SUCCESS, fixed before the run (coupled test, against safe)
+#   * activity of lesion + 3-voxel ring within 1 +- 0.1 of the reference at
+#     every time point (safe 1.41);
+#   * mean lesion RC of the 1-5 ml class >= 0.65 (safe 0.67);
+#   * ring RC below safe's at every time point;
+#   * |1 - body RC| per time point not above safe's (168 h: 0.87);
+#   * lesion TIA |delta| <= 28 % (safe 26 %); marrow TIA of the lesion-bearing
+#     vertebrae excluding the dilated lesions within +-5 %.
+#   One seed.
+#
+# CODE
+#   Needs PVCLoss weight_transport and gaussian_blur3d(padding="zeros").
+defaults:
+  - exp1_v7d2_v8c2_safe
+  - _self_
+
+data:
+  output_dir: ${auto_data:output_dir}/exp1-v7d2-v8c2-safe-transport
+
+losses:
+  pvc:
+    weight_transport: 5.8
+    transport_sigmas: [1.0, 2.0, 4.0, 8.0]
+    transport_total_weight: 16.0
+
+evaluation:
+  final_test_after_training: true

@@ -1,0 +1,42 @@
+Bootstrap: docker
+From: nvcr.io/nvidia/pytorch:25.04-py3
+
+%environment
+    export LANG=C.UTF-8
+    export LC_ALL=C.UTF-8
+    export PYTHONDONTWRITEBYTECODE=1
+    export PYTHONUNBUFFERED=1
+
+%files
+    pyproject.toml /app/pyproject.toml
+    uv.lock        /app/uv.lock
+    README.md      /app/README.md
+    # The wheel build hook pyproject.toml names; the `-e .` install below
+    # fails without it even though it only acts on regular wheels.
+    hatch_build.py /app/hatch_build.py
+
+%post
+    chmod 1777 /tmp
+
+    apt-get update && apt-get install -y --no-install-recommends \
+        libgl1 libglib2.0-0 \
+        && rm -rf /var/lib/apt/lists/*
+
+    curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR="/usr/local/bin" sh
+
+    cd /app
+    uv export --frozen --no-dev | uv pip install --system --no-cache --break-system-packages -r /dev/stdin
+
+    # The NGC base image ships an OpenCV compiled against NumPy 1.x, while the
+    # locked dependencies install NumPy >= 2 (pyproject: numpy>=2,<3). Importing
+    # the stale binary then raises the "compiled using NumPy 1.x cannot be run in
+    # NumPy 2.x" ABI error; MONAI imports cv2 via optional_import, so it is not
+    # fatal, but every run prints that traceback. Force-replace it with a wheel
+    # built against NumPy 2 (headless: no GUI backend is ever used here).
+    # --force-reinstall is required: the pre-installed version can satisfy the
+    # requirement on metadata alone, leaving the broken binary in place.
+    uv pip install --system --no-cache --break-system-packages --force-reinstall \
+        "opencv-python-headless>=4.10"
+
+%runscript
+    exec /bin/bash

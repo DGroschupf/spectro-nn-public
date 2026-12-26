@@ -1,0 +1,25 @@
+# @package _global_
+# Refined UNet/L1 search v4 — v3 retargeted to the GPU-feasible arch region.
+# Use with: spectro optimize +experiment=search_l1_v4
+defaults:
+  - override /model: unet
+  - override /losses: l1
+  - override /optimization: archived/search_l1_v4
+  - override /cropping: smart
+
+data:
+  output_dir: ${auto_data:output_dir}/exp1-search-l1-v4
+
+training:
+  num_epochs: 300
+  gradient_clip_norm: 0.5   # negligible impact, fix as safety net
+  # Disable torch.compile during search: every trial samples a different
+  # arch (filters/depth/patch/batch) -> fresh recompile, no shape reuse, so
+  # compile buys no speedup. Worse, Inductor/dynamo artifacts are not freed
+  # by gc+empty_cache between trials, so each compiled trial pins ~160 GiB
+  # and the next trial pre-flight-OOMs (gets pruned). Compile only the retrain.
+  compile_model: false
+
+# Default patch size (Optuna overrides per trial between 160 and 224)
+cropping:
+  patch_size: [160, 160, 160]

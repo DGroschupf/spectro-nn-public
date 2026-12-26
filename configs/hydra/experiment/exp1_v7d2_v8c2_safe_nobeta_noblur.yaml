@@ -1,0 +1,42 @@
+# @package _global_
+# Recon-arm variant — exp1_v7d2_v8c2_safe trained on the plain-OSEM input
+# (no resolution recovery, no penalty).
+# Use with: spectro train exp1_v7d2_v8c2_safe_nobeta_noblur
+#
+# One of two recon arms next to the main cohort, for the question "how much
+# of the correction depends on what the reconstruction already did":
+#   exp1_v7d2_v8c2_safe                 OSEM-pquad, 20 it, beta 0.05, MELP PSF
+#   exp1_v7d2_v8c2_safe_beta005_noblur  OSEM-pquad, beta 0.05, no PSF model
+#   exp1_v7d2_v8c2_safe_nobeta_noblur   plain OSEM, 10 it, no penalty, no PSF (this)
+# The recipe is INHERITED, not copied: everything not set below is
+# exp1_v7d2_v8c2_safe's (network, loss, optimizer, schedule, objective,
+# checkpoint selection), so the three differ in the input reconstruction only.
+# The target (smi_map) is the same array in every arm.
+#
+# DATA
+#   pvc_recon_nobeta_noblur_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints
+#   ("20iterstd" is the dataset family's name; the archives are
+#   spectro-nn8-osem10iter-plain: metadata blur_type BLUR_NONE, algo osem,
+#   n_iter 10, beta 0.001). Same patients as the v2 cohort in the same splits
+#   (val 35, test 29 — identical patient sets, so per-patient comparison with
+#   the main arm is direct); train has 143 patients, 8 more than v2's 135.
+#   train / val / test: 572 / 140 / 116 cases.
+#   Input normalization is refitted per run on the training split; this
+#   input is dimmer and noisier than the pquad recon (one patient, t24: body
+#   99.9th percentile 385 against 472, median 8.8 against 13.6), and its body
+#   counts match the target's more closely (+0.2% against +3.7% at 24 h).
+#
+# BUDGET — the same 300 epochs as the main arm; ~6% more optimizer steps per
+#   epoch from the larger train split.
+#
+# AFTER TRAINING
+#   As for the main arm: the post-training val pass writes
+#   checkpoints/evaluation/val/{metrics,per_sample_metrics}.json; the test
+#   split is scored with spectro eval-preds like the other arms.
+defaults:
+  - exp1_v7d2_v8c2_safe
+  - _self_
+
+data:
+  training_data: pvc_recon_nobeta_noblur_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints
+  output_dir: ${auto_data:output_dir}/exp1-v7d2-v8c2-safe-nobeta-noblur

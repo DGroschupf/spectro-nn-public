@@ -1,0 +1,81 @@
+# Distributed ASHA search for Mamba (mirrors exp1_search_mamba).
+enabled: true
+study_name: spectro-exp1-mamba-search
+n_trials: 1000
+timeout_seconds: 259200
+sampler: tpe    # overridden to NSGA-II under multi_objective
+pruner: none    # multi-objective studies do not support pruning
+storage: journal:///data/study/spectro-nn/outputs/exp1_mamba-l1/optuna/study.journal
+load_if_exists: true
+min_resource: 1
+max_resource: 120
+reduction_factor: 3
+min_early_stopping_rate: 0
+# Pareto search: recovery/PVC penalty vs. denoising/artifact penalty.
+multi_objective: true
+objective_weights:
+  # Recovery / PVC group. Region-mean RC is peak-blind (a clipped hot core
+  # averages away to RC ~1); hot-core RC penalises the peak loss PVC must fix.
+  kidney_rc: 0.0
+  lesion_rc: 0.0
+  kidney_rc_hotcore: 1.0
+  lesion_rc_hotcore: 1.0
+  # CNR-match: distance from the target's own CNR (not maximised — raw CNR is
+  # gamed by oversmoothing the background).
+  kidney_cnr_match: 0.3
+  lesion_cnr_match: 0.3
+  # Denoising / fidelity group.
+  body_nmae: 1.0
+  global_nmae: 0.01
+  background: 0.5   # out-of-body artifact suppression
+search_space:
+  learning_rate:
+    min: 0.00001
+    max: 0.001
+    log: true
+  pvc_weight:
+    min: 0.2
+    max: 2.0
+  dice_weight:
+    min: 0.0
+    max: 1.0
+  pvc_l1_other_weight:
+    min: 0.0
+    max: 1.0
+  pvc_boundary_rmse_weight:
+    min: 0.0
+    max: 1.0
+  gradient_clip_norm:
+    min: 0.05
+    max: 2.0
+    log: true
+  lr_scheduler_type_choices:
+    - warmup_cosine
+    - cosine
+    - one_cycle
+  warmup_fraction:
+    min: 0.04
+    max: 0.20
+  batch_size_choices:
+    - 1
+    - 2
+  model_num_filters:
+    min: 32
+    max: 128
+    step: 32
+  model_num_blocks:
+    min: 2
+    max: 6
+    step: 1
+  model_num_heads:
+    min: 4
+    max: 8
+    step: 4
+  model_expansion_factor:
+    min: 2
+    max: 4
+    step: 1
+  model_state_dim:
+    min: 16
+    max: 32
+    step: 16

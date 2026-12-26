@@ -1,0 +1,133 @@
+# @package _global_
+# UNet single training — search_arch_v7d trial #2's network with search_loss_v8c trial #6's loss and optimizer (the "bold" end).
+# Use with: spectro train exp1_v7d2_v8c6_bold
+#
+# Partner of exp1_v7d2_v8c2_safe: the same network, crop, objective and
+# selection. Only the loss/optimizer bundle differs, so the pair measures the
+# two ends of v8c, not the architecture. Provenance of the network and every
+# shared setting: see the safe preset's header.
+#
+# WHY v8c #6 (journal snapshot 2026-09-21; cohort means on val)
+#   The highest brightness-corrected lesion recovery of the 14 finished trials
+#   on this cohort: per-lesion RC / body RC = 0.754 (raw per-lesion RC 0.943,
+#   1-5 ml 0.921), so part of its lesion gain is redistribution, not only a
+#   brighter image. On 64 x 5 it also inflated the body: body RC 1.251,
+#   per-case |1 - body RC| 0.258, false_positive 0.527. Value 2.087.
+#   The run asks one question: is that inflation a per-case global scale
+#   error, or invented hot spots? The journal holds cohort means only and
+#   cannot tell; this run's per-case metrics can. The recovery margin is thin —
+#   0.754 against 0.72-0.74 for the next trials is close to seed noise.
+#   The bundle: weak body and background terms (L2 body 0.09, L1 other 0.11),
+#   the strongest false-hotspot weight in v8c (1.42), AdamW decay 0.067,
+#   learning rate 2.48e-5.
+#
+# LEARNING RATE
+#   2.48e-5 is above v7d #2's own 1.44e-5 and just past the highest learning
+#   rate a v7d trial finished at (2.31e-5, #14); every v7d trial above 5e-5
+#   failed. With ~2x the steps per epoch of v8c (patch 160 against a reference
+#   of 192), this run is bolder than #6 was, not a copy of it. The median-of-3
+#   selection still picks its checkpoint on the v8c objective, which penalises
+#   body inflation.
+#
+# READING THE PAIR (val split only; test stays untouched)
+#   Reference: the uncorrected input on the same cases scores 4.05 — per-lesion
+#   RC 0.275 (1-5 ml: 0.237), kidney RC 0.853, body RC 1.093, false_positive
+#   0.585. metrics.json repeats it as input_objective_terms.
+#   1. checkpoints/evaluation/val/metrics.json of both runs against that
+#      reference. A false_positive above the input's 0.585 means the model adds
+#      overshoot the reconstruction did not have.
+#   2. per_sample_metrics.json, grouped by timepoint (the file name ends in
+#      -t24 / -t48 / -t72 / -t168): per-case body RC, and per-case lesion RC
+#      divided by it.
+#   * Bold's false_positive tracks its per-case body RC and the ratio keeps its
+#     lead -> the inflation is scale. The bundle is the direction of the next
+#     loss search, and the scale has to be fixed at its source (objective
+#     tolerance on per-case body RC, per-timepoint models, network design).
+#   * false_positive stays high in cases whose body RC is near 1 -> invented
+#     hot spots. The safe run is the model and the next search stays on the
+#     safe side.
+#   Do NOT rescale predictions to the input's counts on this cohort (spectro
+#   infer --rescale-to-input, evaluation.renormalize_to_input_counts): the
+#   input's body counts exceed the target's by 3.5% at t24, 7.2% at t48, 11.2%
+#   at t72 and 15.5% at t168 (sd within a timepoint 1-2%), so the rescale would
+#   write a timepoint-dependent bias into every time-activity curve.
+defaults:
+  - override /model: unet
+  - override /losses: l1
+  # Objective weights and prune_metric of the v8c study: checkpoint selection
+  # runs on val/objective. optimization.enabled is off below, so no study.
+  - override /optimization: search_loss_v8c
+  - override /cropping: smart
+
+data:
+  # Same subfolder under every machine's training_data_root (rsynced nuk -> core).
+  training_data: pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2
+  output_dir: ${auto_data:output_dir}/exp1-v7d2-v8c6-bold
+
+optimization:
+  enabled: false
+
+model:
+  unet:
+    # search_arch_v7d trial #2 — identical to exp1_v7d2_v8c2_safe.
+    num_filters: 128
+    num_blocks: 4
+    use_batchnorm: false
+    activation: relu
+
+training:
+  num_epochs: 300
+  # search_arch_v7d trial #2 — identical to exp1_v7d2_v8c2_safe.
+  batch_size: 4
+  patch_size: 160
+  gradient_clip_norm: 0.5 # as in both studies
+  # search_loss_v8c trial #6 — the optimizer half of the bundle.
+  optimizer_type: adamw
+  learning_rate: 2.482697434126861e-05
+  weight_decay: 0.0667560437637896
+  weight_decay_skip_norm_and_bias: true
+  lr_scheduler:
+    scheduler_type: one_cycle
+    pct_start: 0.27670153393020325
+    # The default both studies ran with (see exp1_v7d2_v8c2_safe).
+    max_lr_factor: 10.0
+  # As in both studies.
+  compile_model: false
+
+cropping:
+  # Identical to exp1_v7d2_v8c2_safe.
+  patch_size: [160, 160, 160]
+  reference_patch_size: 192
+
+losses:
+  # ---- search_loss_v8c trial #6 — the loss half of the bundle ---------------
+  pvc_weight: 1.0
+  dice_weight: 0.49632127102550433
+  pvc:
+    region_normalized_l1: true
+    weight_l1_body: 1.0
+    weight_l1_other: 0.11105468315114875
+    weight_l1_kidney: 0.3204879115470823
+    weight_l1_lesion: 0.22524509270533133
+    weight_l2_body: 0.09312831558898504
+    weight_l2_other: 0.0
+    weight_l2_kidney: 2.2851466966293286
+    weight_l2_lesion: 1.6363486110506291
+    weight_boundary_rmse: 0.14382202343107237
+    weight_false_hotspot: 1.415886910170599
+    weight_gaussblurred_gradient: 0.8118870863212126
+    # Off, as in both studies.
+    weight_metabolic_fidelity: 0.0
+    weight_focal_frequency: 0.0
+
+evaluation:
+  # Identical to exp1_v7d2_v8c2_safe.
+  validate_every_n_epochs: 5
+  selection_smoothing_window: 3
+  fast_validation:
+    enabled: false
+  full_volume_inference: true
+  val_after_training: true
+  final_test_after_training: false
+  # Off, and it stays off on this cohort (see the header's last paragraph).
+  renormalize_to_input_counts: false

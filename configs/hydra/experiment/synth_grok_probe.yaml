@@ -1,0 +1,92 @@
+# @package _global_
+# Grokking probe on a synthetic, exactly-invertible corpus.
+# Use with: spectro train +experiment=synth_grok_probe
+#
+# THE QUESTION THIS ANSWERS, AND ONLY THIS ONE
+# Does this architecture show a delayed transition to generalisation at all,
+# and does weight decay drive it? It is NOT a model you would deploy, and its
+# validation score is not comparable to anything trained on real data.
+#
+# WHY THE CORPUS IS DELIBERATELY SMALL
+# Grokking is the GAP between memorisation and generalisation. If the training
+# set is never memorised there is no gap to observe — only underfitting. A
+# small corpus against a 128x5 UNet memorises quickly, which is the precondition,
+# not a mistake. Generate it with:
+#
+#   spectro synth /path/to/data --name synth_grok --cases 48 --size 96
+#
+# and note that `spectro synth` defaults to NOISE-FREE. That matters more than
+# anything else here: only a noise-free analytic operator is exactly
+# invertible, so only there does a provably-correct solution exist for the
+# network to converge on. Adding --counts-per-ml makes the corpus more
+# realistic and destroys the property the probe depends on.
+#
+# WHAT TO WATCH
+#   spectro grok <output_dir>          (or the Grokking tab in `spectro ui`)
+# Read train/weight_norm together with train_val_gap/loss_total. A falling norm
+# with a flat gap is compression; a falling norm that takes the training loss
+# with it is underfitting. They look identical on a loss curve alone.
+#
+# THE HONEST EXPECTATION
+# Every run in this repo so far has been unregularised, so the diagnostics will
+# report UNREGULARISED unless weight_decay is set. It is set below. If the run
+# reaches MEMORISING and stays there, that is the paper's lambda < lambda*
+# case — raise weight_decay and try again. If it never plateaus, the corpus is
+# too large or the net too small.
+defaults:
+  - override /model: unet
+  - override /losses: l1
+  - override /cropping: smart
+
+data:
+  # Point --name at whatever `spectro synth` wrote; the root comes from the
+  # data group (data=auto) or an explicit data.training_data_root= override.
+  training_data: synth_grok
+  output_dir: ${auto_data:output_dir}/synth-grok-probe
+
+model:
+  unet:
+    num_filters: 128
+    num_blocks: 5
+    use_batchnorm: false
+
+training:
+  # Long, because the whole phenomenon is a DELAY. A budget that stops shortly
+  # after the training loss flattens cannot observe a transition that arrives
+  # afterwards — that is precisely the mistake the grokking literature exists
+  # to warn about.
+  num_epochs: 3000
+  batch_size: 4
+  patch_size: 96
+  learning_rate: 0.0001
+  # No early stopping. Stopping on a plateau would end the run at exactly the
+  # moment the interesting part begins.
+  early_stopping_patience: null
+  gradient_clip_norm: 0.5
+  optimizer_type: adamw
+  # The compression force. Zero here and there is nothing to destabilise the
+  # memorising solution, so nothing to observe. Sweep it with
+  # +experiment=search_wd_v9 once the probe shows the mechanism works at all.
+  weight_decay: 0.01
+  weight_decay_skip_norm_and_bias: true
+  lr_scheduler:
+    # Constant, not one_cycle. A decaying schedule confounds "the network
+    # transitioned" with "the learning rate fell", and the transition time is
+    # the measurement.
+    scheduler_type: none
+  compile_model: false
+
+cropping:
+  patch_size: [96, 96, 96]
+
+losses:
+  pvc_weight: 1.0
+
+evaluation:
+  validate_every_n_epochs: 10
+  # ON. train_val_gap/loss_total is the only measurement that separates
+  # compression from underfitting, and the probe is worthless without it.
+  fast_validation:
+    enabled: true
+  full_volume_inference: true
+  val_after_training: true

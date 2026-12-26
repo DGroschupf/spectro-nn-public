@@ -1,0 +1,17 @@
+# @package _global_
+# Timepoint-specific UNet — exp1_v7d2_v8c2_safe trained on the 48 h scans only.
+# Use with: spectro train exp1_v7d2_v8c2_safe_48h
+#
+# Identical to exp1_v7d2_v8c2_safe_24h except for the timepoint; that preset's
+# header describes the data, the budget and the comparison for all four.
+defaults:
+  - exp1_v7d2_v8c2_safe
+  - _self_
+
+data:
+  training_data: pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2_48h
+  output_dir: ${auto_data:output_dir}/exp1-v7d2-v8c2-safe-48h
+
+training:
+  # See exp1_v7d2_v8c2_safe_24h.
+  resume_checkpoint_every: 4

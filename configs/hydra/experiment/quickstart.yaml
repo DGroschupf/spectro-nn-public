@@ -1,0 +1,55 @@
+# @package _global_
+# First run on any machine: a small UNet on a synthetic corpus, minutes on a laptop CPU/GPU.
+# Use with: spectro train quickstart
+#
+# Generate the corpus first (seconds; it lands where data=auto looks):
+#
+#   spectro synth ~/spectro-nn/training_data --cases 16 --size 48
+#
+# On a machine that is not one of the known sites, data=auto resolves to the
+# SPECTRO_HOME workspace (default ~/spectro-nn), so no path override is needed.
+# Elsewhere, point the command at the corpus explicitly:
+#
+#   spectro train quickstart data.training_data_root=/path/to/training_data
+#
+# This proves the install end to end (dataset check, training, checkpoints,
+# post-training evaluation, catalog). The numbers it produces mean nothing.
+defaults:
+  - override /model: unet
+  - override /losses: l1
+
+data:
+  # The name `spectro synth` writes by default.
+  training_data: synthetic_pvc
+  output_dir: ${auto_data:output_dir}/quickstart
+
+runtime:
+  # One process, whatever GPUs are visible.
+  distributed: "off"
+
+model:
+  unet:
+    num_filters: 8
+    num_blocks: 3
+
+training:
+  num_epochs: 20
+  batch_size: 2
+  patch_size: 32
+  learning_rate: 0.001
+  # Workers and caching buy nothing on a corpus this size.
+  num_workers: 0
+  cache_rate: 0.0
+  compile_model: false
+  lr_scheduler:
+    warmup_epochs: 2
+
+cropping:
+  patch_size: [32, 32, 32]
+
+evaluation:
+  compute_ssim: false
+
+tracking:
+  # A quickstart is meant to be re-run; replace the previous attempt.
+  allow_overwrite: true

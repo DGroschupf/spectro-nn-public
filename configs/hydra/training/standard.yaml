@@ -1,0 +1,11 @@
+num_epochs: 1000
+batch_size: 4
+patch_size: 64
+learning_rate: 0.0001
+early_stopping_patience: 300
+use_amp: true
+amp_dtype: bfloat16
+gradient_clip_norm: 1.0
+lr_scheduler:
+  scheduler_type: warmup_cosine
+  warmup_epochs: 10

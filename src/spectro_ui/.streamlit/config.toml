@@ -1,0 +1,60 @@
+[server]
+# Required for the NiiVue 3D/MIP viewer: it fetches NIfTI + HTML from
+# src/spectro_ui/static/ via the app/static/ URL. Streamlit reads this file as
+# the script-level config (it sits next to app.py), so it applies whatever
+# directory the app is launched from, installed or from a checkout.
+enableStaticServing = true
+
+[browser]
+gatherUsageStats = false
+
+# --- Theme -----------------------------------------------------------------
+# The chart palette is the one in src/spectro_ui/services/colors.py (Vega tableau10
+# with the grey dropped).  Keeping the two in sync matters because the compare
+# page hands Plotly an explicit per-run colour map while other charts fall back
+# to the theme's categorical colours — without this they would come from two
+# different palettes on the same screen.
+# Both [theme.light] and [theme.dark] are defined so the app still follows the
+# user's OS setting and the in-app theme switch stays available.
+[theme]
+font = "sans-serif"
+baseRadius = "8px"
+showWidgetBorder = true
+chartCategoricalColors = [
+  "#4C78A8",
+  "#F58518",
+  "#54A24B",
+  "#E45756",
+  "#B279A2",
+  "#72B7B2",
+  "#EECA3B",
+  "#FF9DA6",
+  "#9D755D",
+  "#7F3C8D",
+]
+
+[theme.light]
+primaryColor = "#4C78A8"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f4f6f9"
+textColor = "#1b1f24"
+borderColor = "#dfe3e8"
+greenColor = "#2E9E5B"
+orangeColor = "#D98324"
+redColor = "#D64545"
+
+[theme.dark]
+primaryColor = "#7BA7D0"
+backgroundColor = "#12161c"
+secondaryBackgroundColor = "#1b212a"
+textColor = "#e6ebf2"
+borderColor = "#2c343f"
+greenColor = "#4FBF7E"
+orangeColor = "#E8A54C"
+redColor = "#E86B6B"
+
+[theme.light.sidebar]
+backgroundColor = "#f4f6f9"
+
+[theme.dark.sidebar]
+backgroundColor = "#0d1116"

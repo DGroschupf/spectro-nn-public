@@ -1,0 +1,112 @@
+# @package _global_
+# UNet architecture search v7c — STAGE 1 re-run on the new cohort, loss fixed to v8b's best trial.
+# Use with: spectro optimize +experiment=archived/search_arch_v7c
+#
+# ABORTED after one hour (2026-09-17) and superseded by search_arch_v7d, which
+# drops patch 64: a patch-64 trial ran ~20 min per epoch on this cohort.
+#
+# Stage 2 is experiment=search_loss_v8c. It pins v7b's winner (64x5, leaky_relu,
+# patch 192, batch 4); re-pin it to this study's winner once v7c has read out,
+# or the two stages describe different cohorts.
+#
+# WHAT CHANGED AGAINST v7b (archived/search_arch_v7)
+#   * data: the intermittent all-timepoints cohort; new output dir and study
+#     name, so v7b's journal under exp1-search-arch-v7b stays untouched.
+#   * loss: study spectro-exp1-loss-search-v8b trial #0 instead of v4 trial #6.
+#     #0 is v8b's best completed trial (1.194) and stays first when v8b's
+#     completions are re-scored under the v8c objective (0.675 vs #11 0.682).
+#     Caveat from the v8b read: #0's smoothed minimum (1.277) was worse than its
+#     raw final pass, so its lead over #11 / #7 is within validation noise.
+#   * objective and pruning as in search_loss_v8c: same objective_weights,
+#     prune_metric objective, ASHA with one rung at 180, and
+#     selection_smoothing_window 3 (so the trial value is the smoothed one).
+# Search space and memory guard: see optimization/search_arch_v7c.yaml.
+#
+# The loss is IDENTICAL for every trial — architecture, activation, patch,
+# batch and (as a nuisance parameter) learning rate are what vary.
+# pvc_weight / dice_weight are omitted from the search_space on purpose; that
+# omission is what pins them. Do not add them there.
+defaults:
+  - override /model: unet
+  - override /losses: l1
+  - override /optimization: archived/search_arch_v7c
+  - override /cropping: smart
+
+data:
+  # Same subfolder under every machine's training_data_root (rsynced nuk -> core).
+  training_data: pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2
+  output_dir: ${auto_data:output_dir}/exp1-search-arch-v7c
+
+model:
+  unet:
+    # Fallback only — Optuna overrides filters, blocks and activation per trial.
+    # v7b's winner, so a run without search-space suggestion builds the
+    # architecture the loss below was tuned on.
+    num_filters: 64
+    num_blocks: 5
+    use_batchnorm: false
+    activation: leaky_relu
+
+training:
+  num_epochs: 300
+  # FALLBACK ONLY — Optuna overrides both per trial (patch_size_choices /
+  # batch_size_choices in optimization/search_arch_v7c.yaml).
+  batch_size: 4
+  patch_size: 192
+  gradient_clip_norm: 0.5 # negligible impact, fix as safety net
+  # Unregularised Adam, as in v7b and v8b — the optimizer #0's weights were
+  # found under. Weight decay is stage 2's question (v8c), not this stage's.
+  optimizer_type: adam
+  weight_decay: 0.0
+  lr_scheduler:
+    scheduler_type: one_cycle
+    # Kept at v7b's 0.3, not v8b #0's searched 0.179: schedule shape is not a
+    # loss weight, and a fixed value keeps LR the only optimizer axis here.
+    pct_start: 0.3
+  # Compile artifacts are not freed between trials.
+  compile_model: false
+
+cropping:
+  # REQUIRED, because this stage searches patch size: holds voxels-per-epoch
+  # comparable across patches (each patient visited round(192**3 / crop_volume)
+  # times). See archived/search_arch_v7.yaml for the full argument.
+  reference_patch_size: 192
+  # Fallback, kept in step with training.patch_size.
+  patch_size: [192, 192, 192]
+
+losses:
+  # ---- FIXED LOSS: study spectro-exp1-loss-search-v8b, trial #0 -------------
+  # pvc_weight was not searched in v8b (PVCLoss anchors weight_l1_body at 1.0,
+  # so it only restates the PVC:Dice ratio dice_weight sets). Everything not
+  # listed is the schema default v8b ran with (region_normalized_l1: true,
+  # weight_l2_other: 0).
+  pvc_weight: 1.0
+  dice_weight: 0.6923723064356917
+  pvc:
+    weight_l1_body: 1.0
+    weight_l1_other: 0.4264696639929886
+    weight_l1_kidney: 0.33049217766653916
+    weight_l1_lesion: 0.07650058647252744
+    weight_l2_body: 8.54460718663952
+    weight_l2_other: 0.0
+    weight_l2_kidney: 0.12247501926992366
+    weight_l2_lesion: 4.631051103381504
+    weight_boundary_rmse: 0.13947542875477703
+    weight_false_hotspot: 0.5960507507458478
+    weight_gaussblurred_gradient: 0.25784874187313545
+
+evaluation:
+  # Full-volume validation every 5 epochs (the cadence the searches ran with).
+  validate_every_n_epochs: 5
+  # Median of the last 3 validation passes feeds best_model, the pruner and the
+  # trial value — v7b ran with 1 and its objective tracked the noisy minimum
+  # (spearman 0.95 with min, 0.41 with the tail mean).
+  selection_smoothing_window: 3
+  # Tier-1 patch validation is observability only and uncached; a search reads
+  # neither the patch curve nor the train/val gap.
+  fast_validation:
+    enabled: false
+  # Must match search_loss_v8c's: full-volume inference on the val split makes
+  # the per-epoch objective identical to the final one.
+  full_volume_inference: true
+  val_after_training: true

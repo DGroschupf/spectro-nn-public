@@ -1,0 +1,55 @@
+# @package _global_
+# UNet trained from scratch on safe's recipe plus the per-lesion count-balance term, weight 0.5.
+# Use with: spectro train exp1_v7d2_v8c2_safe_balance05
+#
+# WHY
+#   The fine-tune series (exp1_v7d2_v8c2_safe_ft, _ft_balance01 / _balance05 /
+#   _balance25) tests the term on a trained safe model. A fine-tune starts from
+#   weights that already created activity around the lesions, with a restarted
+#   learning-rate cycle. This run trains the network with the term from
+#   initialisation, so against exp1_v7d2_v8c2_safe it differs in the loss alone:
+#   same network, crop, optimizer, schedule, 300 epochs, objective and selection.
+#   Why the term: safe holds too many counts around its lesions (per lesion, in
+#   units of the lesion's reference counts, net +0.45 for 1-5 ml, +0.48 for
+#   >= 10 ml; 57-87 % of its ring excess is created activity); the ring terms
+#   take the lesion edge down with the ring and the transport term does not see
+#   a lesion neighbourhood (core.losses.lesion_balance,
+#   tests/core/losses/test_lesion_balance.py).
+#
+# WHAT CHANGES — one thing against exp1_v7d2_v8c2_safe
+#   * losses.pvc.weight_lesion_balance 0 -> 0.5, the middle of the fine-tune
+#     dose-response (0.1 / 0.5 / 2.5). The term is ~0.5 at safe's solution
+#     against a whole crop loss of ~0.05, so it dominates the loss from the
+#     start; the weight is not tuned. evaluation.final_test_after_training on.
+#
+# SUCCESS, fixed before the run (coupled test; per lesion with
+# results/per_lesion_ring.py, ring = 3 steps; against safe)
+#   * ring excess <= 0.45 for 1-5 ml and <= 0.30 for >= 10 ml (safe 0.79 / 0.55);
+#   * lesion deficit <= 0.40 for 1-5 ml and <= 0.15 for >= 10 ml (safe 0.33 /
+#     0.07; RingOS 0.54 / 0.26);
+#   * activity of lesion + ring within 1 +- 0.1 at every time point (safe
+#     1.32 / 1.32 / 1.34 / 1.68);
+#   * mean lesion RC of the 1-5 ml class >= 0.60 (safe 0.67), lesion TIA |delta|
+#     <= 30 % (safe 26 %), marrow TIA of the lesion-bearing vertebrae excluding
+#     the dilated lesions within +-5 %;
+#   * body level reported raw and val-calibrated (results/calibrated_whatif.py);
+#     the criteria are read on the calibrated level when the raw one differs
+#     from safe's by more than 0.05 (the level of this UNet wanders by sd
+#     0.08-0.13 between epochs, so one seed cannot rank levels).
+#   One seed; one weight.
+#
+# CODE
+#   Needs PVCLoss weight_lesion_balance and filters.peri_lesion_neighbourhoods.
+defaults:
+  - exp1_v7d2_v8c2_safe
+  - _self_
+
+data:
+  output_dir: ${auto_data:output_dir}/exp1-v7d2-v8c2-safe-balance05
+
+losses:
+  pvc:
+    weight_lesion_balance: 0.5
+
+evaluation:
+  final_test_after_training: true

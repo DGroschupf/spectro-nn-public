@@ -1,0 +1,42 @@
+# @package _global_
+# The canonical UNet + body-L1 experiment (was configs/exp1-l1.yaml).
+#
+# This is the preset the whole tree already pointed at: README.md's first
+# Quick Start line, the migration table, docs/hydra.md, docs/cli/train.md,
+# the `spectro manual` header, the comment at the top of base.yaml and the
+# default override string of every generated run_job_*.sh. None of them
+# composed -- `configs/hydra/experiment/exp1.yaml` had never existed, so
+# `spectro train +experiment=exp1` exited 2 with "Could not find
+# 'experiment/exp1'", and a bare `sbatch run_job_a100_1gpu.sh` queued,
+# waited for the GPUs and died there.
+#
+# Deliberately thin. It pins the groups the docs promise and the output
+# directory `+experiment=eval_exp1` reads back, and inherits every
+# hyperparameter from training=standard / cropping=smart / data=auto, so
+#
+#   spectro train +experiment=exp1
+#   spectro train model=unet training=standard losses=l1 data=auto
+#
+# are the same run -- which is what README's "Build from scratch (no preset)"
+# already claims. losses=l1 and losses=baseline are byte-identical; l1 is
+# named here because the migration table calls this file exp1-l1.yaml.
+#
+# Run with:
+#   spectro train +experiment=exp1
+#   spectro train +experiment=exp1 losses=dice        # swap a group
+#   spectro train +experiment=exp1 model=swinunetr    # swap the architecture
+#   spectro infer-eval +experiment=eval_exp1          # score the checkpoint
+
+defaults:
+  - override /model: unet
+  - override /training: standard
+  - override /losses: l1
+  - override /cropping: smart
+  - override /optimization: disabled
+
+data:
+  # eval_exp1.yaml reads outputs/exp1/checkpoints -- keep the pair in step.
+  output_dir: outputs/exp1
+
+optimization:
+  enabled: false

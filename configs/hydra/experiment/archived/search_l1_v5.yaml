@@ -1,0 +1,51 @@
+# @package _global_
+# UNet/L1 search v5 — v4 with a repaired pruning signal and a fixed architecture.
+# Use with: spectro optimize +experiment=search_l1_v5
+#
+# The reasoning behind every change lives in optimization/archived/search_l1_v5.yaml.
+# In one line: v4's pruner ranked trials on a loss whose scale each trial chose
+# for itself, so 138 of 164 trials were pruned on a number that correlated with
+# the study objective at rho=+0.07. v5 reports a fixed-weight reference loss
+# instead, prunes no earlier than epoch 25, and pins the architecture to the
+# only corner of the space that fits in GPU memory.
+defaults:
+  - override /model: unet
+  - override /losses: l1
+  - override /optimization: archived/search_l1_v5
+  - override /cropping: smart
+
+data:
+  output_dir: ${auto_data:output_dir}/exp1-search-l1-v5
+
+model:
+  unet:
+    # Fallback only — Optuna overrides both per trial across {96, 128} x {4, 5}.
+    # 128 x 5 is the ceiling of that range and the largest UNet that fits at
+    # 192^3 with batch 4 (160 filters at depth 5 pre-flight-OOM'd 12/12 times in
+    # v4). It is NOT a demonstrated optimum: v4's apparent depth-5 advantage was
+    # an artifact of the broken prune metric and vanishes once the sampled loss
+    # weights are controlled for. See optimization/archived/search_l1_v5.yaml.
+    num_filters: 128
+    num_blocks: 5
+    use_batchnorm: false
+
+training:
+  num_epochs: 300
+  # Pinned: batch 8 and 12 pre-flight-OOM at 192^3 in every v4 trial that tried.
+  batch_size: 4
+  # Pinned: 224^3 OOMs unconditionally; 160^3 fits but trailed 192^3 from rung 1
+  # onward. 192 is also what all 9 v4 completions but two ran at.
+  patch_size: 192
+  gradient_clip_norm: 0.5   # negligible impact, fix as safety net
+  lr_scheduler:
+    # Pinned: one_cycle led cosine and warmup_cosine at every rung in v4 (median
+    # rung-0 0.068 vs 0.109 / 0.103). pct_start is searched — unlike v4's
+    # warmup_fraction, OneCycleLR actually reads it.
+    scheduler_type: one_cycle
+  # Same rationale as v4: every trial shares one architecture now, but compile
+  # artifacts still are not freed between trials, so leave it off.
+  compile_model: false
+
+cropping:
+  # Matches training.patch_size; not searched.
+  patch_size: [192, 192, 192]

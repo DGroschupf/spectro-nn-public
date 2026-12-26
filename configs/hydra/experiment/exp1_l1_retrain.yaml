@@ -1,0 +1,26 @@
+# @package _global_
+# Retrain template: what a full-length retrain changes on top of the search.
+#
+# Not a standalone recipe. scripts/write_retrain_config.py starts from the
+# SEARCH experiment preset — model, pinned loss weights, patch and batch size,
+# the LR schedule (max_lr_factor, pct_start), validation cadence, selection
+# smoothing and the objective best_model.pt is selected on — injects the best
+# trial's parameters, and applies only this file on top. Any key outside
+# RETRAIN_TEMPLATE_KEYS in that script is rejected: this template used to pin
+# max_lr_factor 1.0, pct_start 0.025, batch 8 and patch 128, so every retrain
+# ran a different recipe at a tenth of its trial's peak learning rate.
+#
+# data.output_dir is left to the writer: <search output_dir>-retrain.
+
+training:
+  num_epochs: 1000
+  early_stopping_patience: 300
+
+tracking:
+  allow_overwrite: true
+
+evaluation:
+  use_shifted_window_inference: true
+  cpu_stage_base_prediction_for_shifted_inference: true
+  val_after_training: true
+  final_test_after_training: true

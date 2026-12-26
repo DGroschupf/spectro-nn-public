@@ -1,0 +1,115 @@
+# @package _global_
+# UNet single training — search_arch_v7d trial #2's network and optimizer with a plain body-L1 loss (the baseline).
+# Use with: spectro train exp1_v7d2_l1body
+#
+# The baseline of the v7d #2 comparison set: what does this network learn from
+# the ordinary loss, with none of the PVC terms? Everything except the loss is
+# search_arch_v7d trial #2 verbatim (network, patch, batch, crop, Adam,
+# learning rate, schedule), so against that trial (composite loss v8b #0:
+# value 1.694, body RC 1.011, false_positive 0.219, per-lesion RC 0.732) the
+# loss is the only difference. The same holds against exp1_v7d2_paperloss,
+# which is this preset plus the paper's two terms.
+#
+# THE LOSS
+#   Mean absolute error over body voxels (losses=l1's defaults, the loss of
+#   the canonical exp1): weight_l1_body 1, everything else 0 — no region
+#   terms, no dice, no false-hotspot term, nothing outside the body. Expect
+#   the known failure: L1 is minimised by regressing toward the local mean,
+#   which under-recovers small hot lesions (v5's journal measured plain organ
+#   L1 running against the objective). That is what the baseline is for.
+#
+# L1, NOT L2, FOR THIS COHORT
+#   Every loss term is absolute in normalised intensity, and body activity
+#   falls ~11x from t24 to t168. Measured on val patches with the input as
+#   stand-in prediction: body L1 0.026 (t24) -> 0.0048 (t168), a factor 5.5;
+#   body L2 0.0059 -> 0.00018, a factor 33. An L2 baseline would train on the
+#   early timepoints almost alone. The L2 variant is two overrides:
+#     losses.pvc.weight_l1_body=0.0 losses.pvc.weight_l2_body=1.0
+#   (give it its own data.output_dir).
+#
+# REFERENCE POINT (val split, scored with the same objective terms)
+#   The uncorrected input: value 4.05; per-lesion RC 0.275 (1-5 ml: 0.237),
+#   kidney RC 0.853 / hot core 0.696, body RC 1.093 (t24 1.035 .. t168 1.155),
+#   body NMAE 0.724, false_positive 0.585.
+#
+# Nothing constrains the prediction outside the body here. The objective's
+# background term reports the leakage; the body mask removes it at inference.
+defaults:
+  - override /model: unet
+  - override /losses: l1
+  # Objective weights and prune_metric of the v8c study: checkpoint selection
+  # runs on val/objective. optimization.enabled is off below, so no study.
+  - override /optimization: search_loss_v8c
+  - override /cropping: smart
+
+data:
+  # Same subfolder under every machine's training_data_root (rsynced nuk -> core).
+  training_data: pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2
+  output_dir: ${auto_data:output_dir}/exp1-v7d2-l1body
+
+optimization:
+  enabled: false
+
+model:
+  unet:
+    # search_arch_v7d trial #2.
+    num_filters: 128
+    num_blocks: 4
+    use_batchnorm: false
+    activation: relu
+
+training:
+  num_epochs: 300
+  # search_arch_v7d trial #2 — network side and optimizer side alike.
+  batch_size: 4
+  patch_size: 160
+  gradient_clip_norm: 0.5
+  # Adam's step does not depend on the loss's overall magnitude, so the
+  # learning rate carries over from the composite loss it was sampled under.
+  optimizer_type: adam
+  learning_rate: 1.4441887509816338e-05
+  weight_decay: 0.0
+  lr_scheduler:
+    scheduler_type: one_cycle
+    pct_start: 0.3
+    max_lr_factor: 10.0
+  compile_model: false
+
+cropping:
+  patch_size: [160, 160, 160]
+  reference_patch_size: 192
+
+losses:
+  # losses=l1's defaults, stated so a change of the group cannot move the
+  # baseline.
+  pvc_weight: 1.0
+  dice_weight: 0.0
+  pvc:
+    region_normalized_l1: true
+    weight_l1_body: 1.0
+    weight_l1_other: 0.0
+    weight_l1_kidney: 0.0
+    weight_l1_lesion: 0.0
+    weight_l2_body: 0.0
+    weight_l2_other: 0.0
+    weight_l2_kidney: 0.0
+    weight_l2_lesion: 0.0
+    weight_boundary_rmse: 0.0
+    weight_false_hotspot: 0.0
+    weight_gaussblurred_gradient: 0.0
+    weight_metabolic_fidelity: 0.0
+    weight_focal_frequency: 0.0
+
+evaluation:
+  # Identical to the other v7d #2 presets.
+  validate_every_n_epochs: 5
+  selection_smoothing_window: 3
+  fast_validation:
+    enabled: false
+  full_volume_inference: true
+  val_after_training: true
+  final_test_after_training: false
+  # Off, and it stays off on this cohort: the input's body counts exceed the
+  # target's by 3.5% (t24) to 15.5% (t168), so rescaling a prediction to the
+  # input's counts would write that timepoint-dependent bias into it.
+  renormalize_to_input_counts: false

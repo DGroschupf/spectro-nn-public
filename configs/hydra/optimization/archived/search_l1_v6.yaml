@@ -1,0 +1,173 @@
+# UNet/L1 search — v6. Repaired pruning signal, wider architecture space.
+#
+# WHY v6 EXISTS
+# v5 ran 84 trials (job 4204381) before this branch: 11 COMPLETE, 71 PRUNED
+# (all Hyperband performance prunes — the journal has zero pre-flight/OOM
+# prunes, confirming v5's {96,128}x{4,5} corners really were all
+# memory-feasible, exactly as designed). Best trial: #56 at 96 filters /
+# 4 blocks, objective 12.855 (the study minimises). All four best trials use
+# 96 filters, across a balanced sample: (96,5)=30, (96,4)=23, (128,5)=20,
+# (128,4)=11. The winner is smaller on both axes — v5 never tested below that.
+#
+# WHAT CHANGED FROM v5
+#   1. model_num_blocks floor 4 -> 2, model_num_filters floor 96 -> 64: opens
+#      the smaller-model direction v5's own data points toward.
+#   2. model_num_filters_wide (64-256, step 32) applies only when the sampled
+#      depth is <= model_num_filters_wide_max_blocks (2): a shallow net's
+#      bottleneck (base_features * 2**depth) is cheap even at high width, so
+#      widening is only worth offering there. See
+#      Optimizer._suggest_architecture_size.
+#   3. The optimizer now tags any pre-flight/training OOM prune with
+#      infeasible_oom and clamps future model_num_filters suggestions below
+#      the smallest observed-infeasible filters*2**blocks budget (10% margin).
+#      See Optimizer._memory_safe_filters_high. v5 has no OOM history to seed
+#      this from (see point 1 above) — the frontier starts empty and fills in
+#      live as v6 explores the new corners. Run scripts/probe_local_memory.py
+#      locally first if you want to sanity-check a region before spending
+#      SLURM budget on it.
+#   4. prune_metric: recovery (NEW — the important one). v5's pruning ruler
+#      was consistent across trials but measured the wrong quantity: organ L1
+#      is minimised by predicting toward the local mean, which undershoots
+#      activity and drives RC away from 1, which is exactly what this study's
+#      |1 - RC| objective penalises. Measured on v5's own journal, the rung
+#      metric ran *against* the final objective — rho -0.39 / -0.58 / -0.51 at
+#      rungs 25 / 75 / 225, where a working pruner needs positive — so
+#      Hyperband was preferentially keeping the trials that finished worse.
+#      Both organ axes were inverted in the same way: sampling more
+#      pvc_l1_lesion_weight LOWERED the ruler loss (rho -0.60) while RAISING
+#      the recovery penalty (rho +0.44); kidney weight did the reverse.
+#      v6 prunes on a strict sub-sum of objective_weights instead
+#      (kidney/lesion/body RC + body NMAE, computed per epoch from the same
+#      forward pass), so the pruner and the study rank on one axis. No
+#      reweighting of the L1 ruler could have fixed this — it was measuring a
+#      different quantity, not measuring it badly.
+#   5. study_name changed so v6 gets its own journal rather than mixing
+#      differently-distributed model_num_filters/model_num_blocks trials into
+#      v5's TPE model. v5's 11 COMPLETE trials are carried forward instead via
+#      scripts/seed_v6_from_v5.py, which seeds this study with them before the
+#      first new trial runs — so the search resumes warm rather than cold.
+#
+# Everything else (objective_weights, rungs, sampler, pruner) is unchanged
+# from v5, so the 11 seeded completions and the new trials are scored by the
+# same objective. prune_reference_loss is kept below only as the documented
+# fallback (and for non-search runs); prune_metric: recovery takes precedence.
+enabled: true
+study_name: spectro-exp1-l1-search-v6
+n_trials: 1000
+timeout_seconds: 597600
+sampler: tpe
+pruner: hyperband
+storage: journal://${data.output_dir}/optuna/study.journal
+load_if_exists: true
+# Rungs at 25 / 75 / 225 epochs. A 300-epoch run has not separated by epoch 1.
+min_resource: 25
+max_resource: 300
+reduction_factor: 3
+multi_objective: false
+
+# Rank trials on the study's own objective axis, not on an L1 proxy — see
+# point 4 in the header. Requires data.lesion_map_key for the kidney/lesion
+# terms (data=auto sets it); the trainer warns if a run ever loses it.
+#
+# Validation is always one seam-free full-volume inference per case — the
+# same measurement the final objective uses, never a lesion-centred training
+# crop. The cadence (evaluation.validate_every_n_epochs, set in the
+# experiment preset) bounds the cost with a fixed epoch schedule shared by
+# every trial.
+prune_metric: recovery
+
+# Unchanged from v5 — see search_l1_v5.yaml for the full derivation. Fixed for
+# the whole study so a trial's per-epoch prune signal says something about the
+# model rather than about the loss weights it drew.
+prune_reference_loss:
+  pvc_weight: 1.0
+  dice_weight: 0.0
+  pvc:
+    weight_l1_body: 1.0
+    weight_l1_other: 0.25
+    weight_l1_kidney: 0.5
+    weight_l1_lesion: 0.5
+    weight_false_hotspot: 1.0
+    weight_boundary_rmse: 0.0
+    weight_gaussblurred_gradient: 0.3
+
+# Unchanged from v5 — the optimisation target itself was never in question,
+# and keeping it identical is what makes v6 trials (and the seeded v5
+# completions) comparable.
+objective_weights:
+  kidney_rc: 1.0
+  lesion_rc: 1.0
+  kidney_rc_hotcore: 0.5
+  lesion_rc_hotcore: 0.5
+  kidney_rc_voxel: 0.5
+  lesion_rc_voxel: 0.5
+  body_rc: 0.5
+  body_rc_voxel: 0.5
+  kidney_cnr_match: 0.5
+  lesion_cnr_match: 0.5
+  body_nmae: 2.0
+  global_nmae: 0.01
+  background: 0.5
+  false_positive: 1.0
+
+search_space:
+  # --- Optimizer / schedule (2 dims) — unchanged from v5 ---
+  learning_rate:
+    min: 0.00001 # 1e-5
+    max: 0.00005 # 5e-5
+    log: true
+  lr_scheduler_pct_start:
+    min: 0.05
+    max: 0.45
+
+  # --- Loss balance (8 dims) — unchanged from v5 ---
+  pvc_weight:
+    min: 0.9
+    max: 1.4
+  dice_weight:
+    min: 0.4
+    max: 0.8
+  pvc_l1_other_weight:
+    min: 0.1
+    max: 0.5
+  pvc_l1_kidney_weight:
+    min: 0.0
+    max: 0.5
+  pvc_l1_lesion_weight:
+    min: 0.0
+    max: 0.25
+  pvc_boundary_rmse_weight:
+    min: 0.0
+    max: 0.1
+  pvc_false_hotspot_weight:
+    min: 0.0
+    max: 1.0
+  pvc_gaussblurred_gradient_weight:
+    min: 0.0
+    max: 1.0
+
+  # --- Architecture (2 dims, coupled) — widened from v5, see header ---
+  # blocks searched 2-5 (v5: 4-5 only). filters searched 64-128 normally (v5:
+  # 96-128), or 64-256 when the sampled depth is <= 2 (model_num_filters_wide)
+  # — a shallow bottleneck is memory-cheap enough to afford much wider filters
+  # there. Both stay stepped by 32/1 so Optuna samples exactly the intended
+  # grid points. The memory-frontier clamp in Optimizer._suggest_architecture_size
+  # additionally shrinks the effective filters ceiling live, once any point in
+  # the study OOMs — this config only sets the *offered* range, not the final
+  # bound every trial actually sees.
+  model_num_blocks:
+    min: 2
+    max: 5
+    step: 1
+  model_num_filters:
+    min: 64
+    max: 128
+    step: 32
+  model_num_filters_wide:
+    min: 64
+    max: 256
+    step: 32
+  model_num_filters_wide_max_blocks: 2
+
+  # --- Deliberately NOT searched (see search_l1_v5.yaml header) ---
+  search_patch_size: false

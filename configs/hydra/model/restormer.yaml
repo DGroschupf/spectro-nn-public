@@ -1,0 +1,9 @@
+# Restormer architecture group.
+name: restormer
+in_channels: 2
+out_channels: 1
+restormer:
+  num_filters: 64
+  num_blocks: 3
+  num_heads: 8
+  expansion_factor: 4

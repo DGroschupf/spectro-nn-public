@@ -1,0 +1,41 @@
+# @package _global_
+# Standalone checkpoint evaluation (was configs/eval_exp1.yaml).
+# Use with: spectro infer-eval +experiment=eval_exp1
+defaults:
+  - override /model: unet
+  - override /optimization: disabled
+
+data:
+  output_dir: outputs/exp1
+  volumes:
+    input:
+      - recon_noisy_act_conc
+
+model:
+  in_channels: 1
+
+training:
+  num_epochs: 10
+  batch_size: 4
+  learning_rate: 0.001
+
+cropping:
+  patch_size: [64, 64, 64]
+
+losses:
+  pvc_weight: 1.0
+  dice_weight: 0.2
+  pvc:
+    weight_l1_body: 0.6
+    weight_l1_other: 0.01
+    weight_boundary_rmse: 0.15
+    selected_indices: null
+
+evaluation:
+  checkpoint_dir: outputs/exp1/checkpoints
+  checkpoint_name: model_best
+  save_inference_outputs: true
+  use_shifted_window_inference: true
+  cpu_stage_base_prediction_for_shifted_inference: true
+  val_after_training: false
+  final_test_after_training: false

@@ -1,0 +1,8 @@
+# Body-L1 denoising baseline (matches the proven exp1 search setup).
+pvc_weight: 1.0
+dice_weight: 0.0
+pvc:
+  weight_l1_body: 1.0
+  weight_l1_other: 0.0
+  weight_boundary_rmse: 0.0
+  selected_indices: null

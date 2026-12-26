@@ -1,0 +1,112 @@
+# @package _global_
+# UNet architecture search v7 — STAGE 1: search architecture, loss fixed.
+# Use with: spectro optimize +experiment=search_arch_v7
+#
+# Stage 2 is experiment=search_loss_v8: it searches the loss (including the new
+# L2 region terms) with the architecture pinned to whatever this stage wins.
+#
+# Every loss weight below is pinned to study spectro-exp1-l1-search-v4 trial #6
+# and is IDENTICAL for every trial — the architecture is the only thing that
+# varies. The reasoning for choosing these weights over a plain-L1 reference is
+# in optimization/archived/search_arch_v7.yaml's header; in one line: plain L1 is a
+# degenerate corner of the loss family that v5's journal measured running
+# against this study's own objective, so ranking architectures under it would
+# answer the wrong question.
+#
+# !! That pin was NOT in effect before the fix in OptimizationSearchSpaceConfig.
+# !! pvc_weight and dice_weight used to default to a live 0.1..2.0 search range,
+# !! so omitting them from optimization/archived/search_arch_v7.yaml's search_space did
+# !! not pin them — it sampled them, every trial, overwriting the two values
+# !! below and swinging the PVC:Dice ratio across a factor of 400 while the
+# !! stage claimed to hold the loss fixed. They are opt-in now, so these values
+# !! actually survive to training. Do not add them to that search_space.
+defaults:
+  - override /model: unet
+  - override /losses: l1
+  - override /optimization: archived/search_arch_v7
+  - override /cropping: smart
+
+data:
+  # v7b: new directory so the restart gets a fresh journal and trial_NNNNN
+  # dirs; v7's 26 trials stay intact under exp1-search-arch-v7/.
+  output_dir: ${auto_data:output_dir}/exp1-search-arch-v7b
+
+model:
+  unet:
+    # Fallback only — Optuna overrides all three per trial. These are v5's best
+    # corner (trial #56), kept so a run without search-space suggestion builds.
+    num_filters: 96
+    num_blocks: 4
+    use_batchnorm: false
+    activation: relu
+
+training:
+  num_epochs: 300
+  # FALLBACK ONLY — Optuna overrides both per trial (patch_size_choices /
+  # batch_size_choices in optimization/archived/search_arch_v7.yaml). Kept at the old
+  # pinned pair so a run without search-space suggestion still builds and stays
+  # comparable with v5/v6. Why they became searched rather than pinned is in
+  # that file's patch/batch block; the short version is that 192/4 is the
+  # corner with the most padding, no augmentation, and the least capacity, so
+  # pinning it would have handicapped every architecture identically.
+  batch_size: 4
+  patch_size: 192
+  gradient_clip_norm: 0.5 # negligible impact, fix as safety net
+  lr_scheduler:
+    # Unchanged from v5/v6: one_cycle led cosine/warmup_cosine at every rung.
+    scheduler_type: one_cycle
+    # Not searched in this stage — LR is in the space, schedule shape is not.
+    pct_start: 0.3
+  # Unchanged from v5/v6: compile artifacts are not freed between trials.
+  compile_model: false
+
+cropping:
+  # REQUIRED here, because this stage searches patch size. An epoch is one crop
+  # per patient, so data-per-epoch scales with the patch VOLUME: without this,
+  # a 64-patch trial would see 3% of what a 192-patch trial sees and lose on
+  # starvation rather than on merit — and Hyperband would cut it at the 25-epoch
+  # rung before it ever caught up. Each patient is visited
+  # round(192**3 / crop_volume) times instead, holding voxels-per-epoch within
+  # a third of the reference at every sampled patch (1x at 192, 2x at 160,
+  # 3x at 128, 27x at 64).
+  reference_patch_size: 192
+  # Fallback, kept in step with training.patch_size. The optimizer rewrites
+  # both per trial when patch_size_choices is set, so this is what a
+  # non-Optuna run of this config trains at.
+  patch_size: [192, 192, 192]
+
+losses:
+  # ---- FIXED LOSS: study spectro-exp1-l1-search-v4, trial #6 ----------------
+  # Identical across every trial in this stage. Note weight_l1_lesion (0.0049)
+  # and weight_l1_kidney (0.0899) sitting near zero: v4's search found the same
+  # "organ L1 fights the RC objective" effect that v6's header derived
+  # independently from v5's journal.
+  pvc_weight: 1.147790884468645
+  dice_weight: 0.5401293618682346
+  pvc:
+    weight_l1_body: 1.0
+    weight_l1_kidney: 0.08989803892893222
+    weight_l1_lesion: 0.004942471370170842
+    weight_l1_other: 0.2886275005552116
+    weight_boundary_rmse: 0.08860520850169339
+    weight_false_hotspot: 0.7876818609181578
+    weight_gaussblurred_gradient: 0.7789833670843725
+    # L2 terms exist in PVCLoss but stay off here: they are untuned, and adding
+    # a hand-guessed constant to the one config whose job is to be a stable
+    # reference would defeat its purpose. Stage 2 (search_loss_v8) tunes them.
+    weight_l2_body: 0.0
+    weight_l2_other: 0.0
+    weight_l2_kidney: 0.0
+    weight_l2_lesion: 0.0
+
+evaluation:
+  # Full-volume validation every 5 epochs (the cadence the searches ran with).
+  validate_every_n_epochs: 5
+  # Tier-1 patch validation is observability only (never selection) and its
+  # dataset is uncached, so it would reload every validation volume every
+  # epoch. A search reads neither the patch curve nor the train/val gap.
+  fast_validation:
+    enabled: false
+  # Seam-free full-volume inference (OOM auto-falls back to sliding-window).
+  full_volume_inference: true
+  val_after_training: true

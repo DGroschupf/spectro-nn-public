@@ -1,0 +1,38 @@
+# Core cluster (SLURM) dataset locations.
+# Base dir holding every training dataset. Each dataset is a subfolder with
+# train/ val/ test/ inside. Pick one per experiment via data.training_data=...
+training_data_root: /scratch/user/spectro-nn/training_data
+# Default dataset subfolder (override per experiment, e.g.
+# data.training_data=training_data_recon_0_05).
+training_data: pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu
+# Override per experiment: data.output_dir=/data2/.../outputs/<experiment>
+output_dir: /scratch/user/spectro-nn/outputs/hydra-run
+# Which on-disk NPZ array / file stem fills which pipeline role. Override a
+# single role per experiment with e.g. data.volumes.target=true_act_conc.
+volumes:
+  # Model input channels, in order (must match model.in_channels).
+  input:
+    - recon_act_conc
+    - rho_map
+  target: smi_map
+  seg: segmentation
+  body_mask: segmentation_body
+  # Multi-label lesion map (0=bg, 1/2=left/right kidney, >=3 lesions). Loaded,
+  # cropped, and reoriented with the other volumes; drives the PVC kidney/lesion
+  # L1 and the lesion-map evaluation metrics. Set to null if the NPZ archives do
+  # not yet contain a "lesion_map" array.
+  lesion_map: lesion_maps
+  # Extra arrays loaded raw (eval only) under their own key.
+  passthrough: []
+# Start-of-run dataset check (spectro_nn.application.data_precheck). Fails the
+# run before any artifact is written when the split does not match `volumes`.
+#   mode: off | keys | schema | full   (data.check.mode=off to bypass)
+check:
+  mode: schema
+  max_patients: 8
+  splits: [train, val]
+  require_kidney_labels: true
+  require_non_empty_body_mask: true
+  allow_all_zero_roles: null
+  target_value_range: null
+  fail_on_warning: false

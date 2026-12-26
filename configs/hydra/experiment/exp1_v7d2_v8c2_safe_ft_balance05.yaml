@@ -1,0 +1,55 @@
+# @package _global_
+# UNet fine-tune of safe with the per-lesion count-balance term, weight 0.5.
+# Use with: spectro train exp1_v7d2_v8c2_safe_ft_balance05
+#
+# WHY
+#   Summed over a lesion and its 3-voxel ring, safe holds too many counts
+#   (coupled test, per lesion, in units of the lesion's reference counts: net
+#   +0.45 for 1-5 ml, +0.48 for >= 10 ml; the input +0.08 / +0.19, the body-L1
+#   baseline -0.40 / -0.12). 57 % (1-5 ml) to 87 % (>= 10 ml) of safe's ring
+#   excess (0.79 / 0.55) is created activity, not activity moved out of the
+#   lesion. The ring terms (ring RC, ring overshoot) charge single voxels and
+#   take the lesion edge down with the ring (RingOS: lesion deficit 0.07 ->
+#   0.26 for >= 10 ml); the crop-normalised transport term does not see a lesion
+#   neighbourhood. The term here charges the signed count balance of each
+#   lesion's neighbourhood (lesion + ring), relative to the lesion's reference
+#   counts: activity moved inside it is free, activity created or deleted costs
+#   its size (core.losses.lesion_balance, tests/core/losses/test_lesion_balance.py).
+#
+# WHAT CHANGES — against exp1_v7d2_v8c2_safe_ft (the control), one thing
+#   * losses.pvc.weight_lesion_balance 0 -> 0.5.
+#     The term is a mean of relative imbalances: ~0.5 at safe's solution
+#     against a whole training loss of ~0.05 on the crops, so 0.1 puts it level
+#     with the rest of the loss at the start, 0.5 and 2.5 over it. The three
+#     weights (_balance01, _balance05, _balance25) are a dose-response over a
+#     factor 25; none is tuned.
+#
+# SUCCESS, fixed before the run (coupled test; per lesion with
+# results/per_lesion_ring.py, ring = 3 steps; against safe and the control)
+#   * ring excess <= 0.45 for 1-5 ml and <= 0.30 for >= 10 ml (safe 0.79 / 0.55);
+#   * lesion deficit <= 0.40 for 1-5 ml and <= 0.15 for >= 10 ml (safe 0.33 /
+#     0.07; RingOS 0.54 / 0.26);
+#   * activity of lesion + ring within 1 +- 0.1 at every time point (safe
+#     1.32 / 1.32 / 1.34 / 1.68);
+#   * mean lesion RC of the 1-5 ml class >= 0.60 (safe 0.67), lesion TIA |delta|
+#     <= 30 % (safe 26 %), marrow TIA of the lesion-bearing vertebrae excluding
+#     the dilated lesions within +-5 %;
+#   * body level reported raw and val-calibrated (results/calibrated_whatif.py);
+#     the criteria above are read on the calibrated level when the raw one
+#     differs from the control's by more than 0.05.
+#   The effect of the term is the difference to exp1_v7d2_v8c2_safe_ft. If the
+#   deficit rises as the excess falls at every weight, the trade-off is the
+#   information limit and RingOS / safe are the two operating points. One seed.
+#
+# CODE
+#   Needs PVCLoss weight_lesion_balance and filters.peri_lesion_neighbourhoods.
+defaults:
+  - exp1_v7d2_v8c2_safe_ft
+  - _self_
+
+data:
+  output_dir: ${auto_data:output_dir}/exp1-v7d2-v8c2-safe-ft-balance05
+
+losses:
+  pvc:
+    weight_lesion_balance: 0.5

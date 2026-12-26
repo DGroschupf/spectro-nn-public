@@ -1,0 +1,18 @@
+# @package _global_
+# SwinFIR retrain template: what a full-length retrain changes on top of the search.
+#
+# Not a standalone recipe — model, patch size, loss balance and LR schedule
+# come from the search experiment preset (search_swinfir); see
+# exp1_l1_retrain.yaml and scripts/write_retrain_config.py
+# (RETRAIN_TEMPLATE_KEYS). 300 epochs is twice the search's 150, the same
+# ratio as the other Swin retrains.
+
+training:
+  num_epochs: 1000
+  early_stopping_patience: 300
+
+evaluation:
+  use_shifted_window_inference: true
+  cpu_stage_base_prediction_for_shifted_inference: true
+  val_after_training: true
+  final_test_after_training: true

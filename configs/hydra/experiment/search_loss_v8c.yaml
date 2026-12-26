@@ -1,0 +1,100 @@
+# @package _global_
+# UNet loss-balance search v8c — STAGE 2 restart: search loss + weight decay,
+# architecture fixed.
+# Use with: spectro optimize +experiment=search_loss_v8c
+#
+# Identical to search_loss_v8b except for the optimization preset (three
+# objective terms retired, weight_decay searched, l1_lesion cap widened — see
+# optimization/search_loss_v8c.yaml for the v8b read-out behind each), the
+# optimizer (AdamW, so the searched decay means what published values mean)
+# and the output dir. Trial values are scored on the smoothed selection
+# objective since this study (Optimizer._selection_scored_value), not on one
+# raw pass, and every trial keeps its per-pass objective terms and grokking
+# trace under trial_traces/. Seed the study by re-running v8's four best and
+# all five of v8b's finished configurations under the new objective; the
+# commands are at the bottom of the optimization preset.
+#
+# Stage 1 was experiment=search_arch_v7 (study spectro-exp1-arch-search-v7b).
+# Its winner is pinned below: 64 filters x 5 blocks, patch 192, batch 4.
+defaults:
+  - override /model: unet
+  - override /losses: l1
+  - override /optimization: search_loss_v8c
+  - override /cropping: smart
+
+data:
+  # Same subfolder under every machine's training_data_root (rsynced nuk -> core).
+  training_data: pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2
+  output_dir: ${auto_data:output_dir}/exp1-search-loss-v8c
+
+model:
+  unet:
+    # PINNED, NOT SEARCHED — search_arch_v7b's winner (64x5, leaky_relu,
+    # patch 192, batch 4). Deep-and-narrow beat every wider net at every
+    # depth; activation made no measurable difference.
+    num_filters: 64
+    num_blocks: 5
+    use_batchnorm: false
+    activation: leaky_relu
+
+training:
+  num_epochs: 300
+  # Pinned to stage 1's winning corner (patch 192 = full in-plane extent;
+  # batch 4 finished ahead of batch 2 on the same architecture).
+  batch_size: 4
+  patch_size: 192
+  gradient_clip_norm: 0.5 # negligible impact, fix as safety net
+  # AdamW, pinned: the searched weight_decay is a decoupled decay, comparable
+  # to published values. Adam's coupled L2 is divided by the second-moment
+  # estimate and would make the same lambda mean something different per
+  # parameter. AdamW at decay -> 0 is Adam, so the bottom of the searched
+  # range reproduces v8b's (unregularised) optimizer exactly.
+  optimizer_type: adamw
+  # SEARCHED (optimization.search_space.weight_decay). Stated so the starting
+  # point is visible: this is what every trial would use if the range were
+  # removed, and what v8b actually ran with.
+  weight_decay: 0.0
+  # Norm gains and biases stay out of the decayed group; decaying a 1-D
+  # normalisation gain rescales that layer's output instead of penalising
+  # complexity.
+  weight_decay_skip_norm_and_bias: true
+  lr_scheduler:
+    # Unchanged from v5..v8b: one_cycle led cosine/warmup_cosine at every rung.
+    scheduler_type: one_cycle
+  # Unchanged from v5..v8b: compile artifacts are not freed between trials.
+  compile_model: false
+
+cropping:
+  # Matches training.patch_size; not searched.
+  patch_size: [192, 192, 192]
+
+losses:
+  # pvc_weight is NOT searched (see optimization/archived/search_loss_v8.yaml: PVCLoss
+  # anchors weight_l1_body at 1.0, so pvc_weight only restates the PVC:Dice
+  # ratio dice_weight already sets). Restated here so the pin is visible.
+  pvc_weight: 1.0
+
+evaluation:
+  # Full-volume validation every 5 epochs (the cadence the searches ran with).
+  # Every pass scores the whole validation split with the same full-volume
+  # inference the final evaluation uses; the per-lesion term pools every
+  # lesion of every patient.
+  validate_every_n_epochs: 5
+  # Unchanged from v8/v8b: best_model, early stopping and the pruner value
+  # are the MEDIAN of the last 3 validation passes — and since v8c the trial
+  # value is that median at the selected epoch, so the window finally
+  # governs the final ranking too, not just the checkpoint choice.
+  selection_smoothing_window: 3
+  # Tier-1 patch validation stays OFF (uncached; it would reload every
+  # validation volume every epoch). The train/val gap that tells decay-as-
+  # compression from decay-as-underfitting is still logged from the full-
+  # volume pass every 5 epochs (train_val_gap/loss_total with
+  # train_val_gap/source = 2), next to train/weight_norm every epoch.
+  fast_validation:
+    enabled: false
+  # Must match search_arch_v7's and v8b's; stated explicitly so a future
+  # default change cannot silently split the stages. Both are what make the
+  # per-epoch objective identical to the final one: full-volume inference
+  # (no shifted second pass, no renormalisation) on the val split.
+  full_volume_inference: true
+  val_after_training: true

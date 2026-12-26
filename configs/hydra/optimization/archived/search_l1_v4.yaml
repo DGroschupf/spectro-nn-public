@@ -1,0 +1,119 @@
+# Refined L1 search — v4.
+# Derived from v3, retargeted to the GPU-feasible region.
+#
+# STATUS: superseded by search_l1_v6 (the current default in run_search*.sh).
+# Kept because trial #96 of this study is the source of every
+# hyper_l1_v4_t96_best_* retrain preset. v1-v3 have been deleted (no
+# completed trials worth keeping).
+#
+# KNOWN METHODOLOGICAL CAVEAT: this study pruned on ``val/loss_total`` — each
+# trial's *own* composite-loss weighting — because ``prune_metric`` defaulted
+# to ``reference_loss`` with no ``prune_reference_loss`` set. Hyperband was
+# therefore comparing numbers on different scales across trials; 138 of 164
+# trials were pruned that way. The objective ranking of the COMPLETE trials
+# is unaffected, but "best trial" means best among the survivors of a biased
+# pruner. v5 fixed the scale (fixed reference weighting), v6 fixed the
+# quantity (``prune_metric: recovery``). Every trial trained for the 300-epoch
+# budget set in experiment/search_l1_v4.yaml.
+#
+# Why v4 (vs v3): the v3 bounds (blocks 4-7, filters 128-256, patch 160-320,
+# batch up to 24) put almost every sample in the OOM zone — a UNet3D bottleneck
+# conv is ~27 * F^2 * 2^(2D-1) params, so depth 6-7 / filters 256 needs 60-230+
+# GB for that one layer alone. Result: near-100% pre-flight OOM prunes and zero
+# COMPLETE trials, so TPE had nothing to learn from. v4 pulls the arch/patch/
+# batch bounds back to the feasible corner the v3 header itself described.
+#
+# Key changes vs v3 (file since deleted):
+#   - model_num_blocks max 7 -> 5   (depth is the exponential blow-up)
+#   - model_num_filters max 256 -> 192
+#   - max_patch_size 320 -> 224     (activation cost is cubic in patch)
+#   - batch_size_choices drop 16, 24 (pair badly with large patch/model)
+#   - fresh study_name + output_dir -> fresh journal (v3 had no COMPLETE
+#     trials to resume, and narrowing batch_size_choices would otherwise
+#     trigger Optuna categorical-distribution-mismatch on resume)
+enabled: true
+study_name: spectro-exp1-l1-search-v4
+n_trials: 1000
+timeout_seconds: 597600
+sampler: tpe
+pruner: hyperband
+storage: journal://${data.output_dir}/optuna/study.journal
+load_if_exists: true
+min_resource: 1
+max_resource: 300
+reduction_factor: 3
+multi_objective: false
+objective_weights:
+  kidney_rc: 1.0
+  lesion_rc: 1.0
+  kidney_rc_hotcore: 0.5
+  lesion_rc_hotcore: 0.5
+  kidney_rc_voxel: 0.5
+  lesion_rc_voxel: 0.5
+  body_rc: 0.5
+  body_rc_voxel: 0.5
+  kidney_cnr_match: 0.5
+  lesion_cnr_match: 0.5
+  body_nmae: 2.0
+  global_nmae: 0.01
+  background: 0.5
+  false_positive: 1.0
+search_space:
+  # --- Correlated Params ---
+  learning_rate:
+    min: 0.00001     # 1e-5
+    max: 0.00005     # 5e-5
+    log: true
+  pvc_weight:
+    min: 0.9
+    max: 1.4
+  dice_weight:
+    min: 0.4
+    max: 0.65
+  warmup_fraction:
+    min: 0.05
+    max: 0.10
+
+  # --- Loss sub-weights ---
+  pvc_l1_other_weight:
+    min: 0.1
+    max: 0.5
+  pvc_l1_kidney_weight:
+    min: 0.0
+    max: 0.5
+  pvc_l1_lesion_weight:
+    min: 0.0
+    max: 0.5
+  pvc_boundary_rmse_weight:
+    min: 0.0
+    max: 0.1
+  pvc_false_hotspot_weight:
+    min: 0.0
+    max: 1.0
+  pvc_gaussblurred_gradient_weight:
+    min: 0.0
+    max: 1.0
+
+  # --- Still searching ---
+  lr_scheduler_type_choices:
+    - warmup_cosine
+    - cosine
+    - one_cycle
+  batch_size_choices:
+    - 4
+    - 8
+    - 12
+
+  search_patch_size: true
+  min_patch_size: 160
+  max_patch_size: 224
+
+  model_num_blocks:
+    min: 4
+    max: 5
+    step: 1
+
+  model_num_filters:
+    min: 128
+    max: 192
+    step: 32

@@ -1,0 +1,146 @@
+# @package _global_
+# UNet single training — search_arch_v7d trial #2's network with search_loss_v8c trial #2's loss and optimizer (the "safe" end).
+# Use with: spectro train exp1_v7d2_v8c2_safe
+#
+# A plain training run, not a search: the first combination of stage 1 and
+# stage 2 on the intermittent cohort. Partner run: exp1_v7d2_v8c6_bold — the
+# same network, crop and selection with the bold end of v8c, so the pair
+# differs in the loss/optimizer bundle only. Read the two together (the bold
+# preset's header says how).
+#
+# WHY THESE TWO TRIALS (journal snapshots 2026-09-21; cohort means on val)
+#   v7d #2  128 filters x 4 blocks, relu, patch 160, batch 4 (lr 1.44e-5, loss
+#           v8b #0): body RC 1.011, the lowest false_positive of the 14
+#           finished trials on this cohort (0.219), kidney RC 1.048 / hot core
+#           0.926, per-lesion RC 0.732 (1-5 ml: 0.699). Value 1.694.
+#   v8c #2  64 x 5, patch 192 (lr 5.0e-6, AdamW, decay 5.2e-5): the lowest
+#           per-case body-RC error of the 14 (mean |1 - RC| 0.088),
+#           false_positive 0.262, kidney 1.024 / 0.908, per-lesion RC 0.710.
+#           Value 1.691.
+#   Both are safe — neither inflates the body — and both under-recover lesions.
+#
+# WHAT COMES FROM WHERE
+#   * network, patch, batch and crop geometry: v7d #2, including
+#     reference_patch_size 192 (each case visited twice per epoch at patch 160,
+#     the step count v7d #2 trained with);
+#   * loss weights, dice weight, AdamW + weight decay, learning rate and
+#     one_cycle pct_start: v8c #2, moved as ONE bundle. Five finished v8c
+#     trials in 14 dimensions cannot credit any single weight, so none is
+#     cherry-picked. The learning rate (5.0e-6) lies inside the range every
+#     v7d architecture finished at (5e-6 .. 2.3e-5; only trials above 5e-5
+#     failed);
+#   * objective and checkpoint selection: search_loss_v8c's weights with the
+#     median of the last 3 validation passes — the axis both trials were
+#     ranked on, so this run's value compares with theirs directly.
+#
+# CAVEATS
+#   * The combination itself was never run; architecture x loss interactions
+#     are possible. One seed; run-to-run noise on the objective is ~0.05-0.1.
+#   * At patch 160 an epoch has ~2x the optimizer steps of v8c #2's patch-192
+#     epochs (the same voxels per epoch), so the same learning rate travels
+#     further than it did in v8c.
+#
+# THE v7d #2 COMPARISON SET — one network, optimizer-and-loss varies
+#   exp1_v7d2_v8c2_safe  (this)  v8c #2's bundle
+#   exp1_v7d2_v8c6_bold          v8c #6's bundle
+#   exp1_v7d2_paperloss          v7d #2's optimizer, the 3D-PET paper's loss
+#   exp1_v7d2_l1body             v7d #2's optimizer, plain body L1 (baseline)
+#   plus the trial v7d #2 itself (loss v8b #0): value 1.694, no checkpoint.
+#   Reference: the uncorrected input scores 4.05 on the val split — per-lesion
+#   RC 0.275 (1-5 ml: 0.237), kidney RC 0.853 / hot core 0.696, body RC 1.093
+#   (t24 1.035 .. t168 1.155), body NMAE 0.724, false_positive 0.585.
+#
+# AFTER TRAINING
+#   The post-training val pass writes checkpoints/evaluation/val/metrics.json —
+#   including input_objective_terms, the uncorrected input scored on the same
+#   cases — and per_sample_metrics.json (per case, so per timepoint). The test
+#   split stays untouched until one model is chosen.
+defaults:
+  - override /model: unet
+  - override /losses: l1
+  # Objective weights and prune_metric of the v8c study: checkpoint selection
+  # runs on val/objective. optimization.enabled is off below, so no study.
+  - override /optimization: search_loss_v8c
+  - override /cropping: smart
+
+data:
+  # Same subfolder under every machine's training_data_root (rsynced nuk -> core).
+  training_data: pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2
+  output_dir: ${auto_data:output_dir}/exp1-v7d2-v8c2-safe
+
+optimization:
+  enabled: false
+
+model:
+  unet:
+    # search_arch_v7d trial #2.
+    num_filters: 128
+    num_blocks: 4
+    use_batchnorm: false
+    activation: relu
+
+training:
+  num_epochs: 300
+  # search_arch_v7d trial #2.
+  batch_size: 4
+  patch_size: 160
+  gradient_clip_norm: 0.5 # as in both studies
+  # search_loss_v8c trial #2 — the optimizer half of the bundle.
+  optimizer_type: adamw
+  learning_rate: 5.013896099736542e-06
+  weight_decay: 5.1995829300709565e-05
+  weight_decay_skip_norm_and_bias: true
+  lr_scheduler:
+    scheduler_type: one_cycle
+    pct_start: 0.12355211230322892
+    # The default both studies ran with, stated: a retrain template once set
+    # 1.0 and trained its winner at a tenth of the trial's peak learning rate.
+    max_lr_factor: 10.0
+  # As in both studies.
+  compile_model: false
+
+cropping:
+  # search_arch_v7d trial #2; the reference keeps voxels per epoch equal to a
+  # patch-192 epoch, as in v7d.
+  patch_size: [160, 160, 160]
+  reference_patch_size: 192
+
+losses:
+  # ---- search_loss_v8c trial #2 — the loss half of the bundle ---------------
+  # pvc_weight was not searched in v8c (PVCLoss anchors weight_l1_body at 1.0).
+  pvc_weight: 1.0
+  dice_weight: 0.45484054260742174
+  pvc:
+    region_normalized_l1: true
+    weight_l1_body: 1.0
+    weight_l1_other: 0.26730884328927457
+    weight_l1_kidney: 0.34365216414316496
+    weight_l1_lesion: 0.43084474495707775
+    weight_l2_body: 4.880573551275976
+    weight_l2_other: 0.0
+    weight_l2_kidney: 3.1525357821087656
+    weight_l2_lesion: 0.20612153478112294
+    weight_boundary_rmse: 0.06563420241556074
+    weight_false_hotspot: 1.1839462989031921
+    weight_gaussblurred_gradient: 1.0357188851711705
+    # Off, as in both studies.
+    weight_metabolic_fidelity: 0.0
+    weight_focal_frequency: 0.0
+
+evaluation:
+  # Cadence and selection as in both studies.
+  validate_every_n_epochs: 5
+  selection_smoothing_window: 3
+  # Off, as in both studies: uncached, it reloads every validation volume
+  # each epoch.
+  fast_validation:
+    enabled: false
+  # Full-volume inference: the per-epoch objective is the final one.
+  full_volume_inference: true
+  val_after_training: true
+  final_test_after_training: false
+  # Off, and it stays off on this cohort: the input's body counts exceed the
+  # target's by 3.5% (t24) to 15.5% (t168), so rescaling a prediction to the
+  # input's counts would write that timepoint-dependent bias into it — see
+  # exp1_v7d2_v8c6_bold.
+  renormalize_to_input_counts: false

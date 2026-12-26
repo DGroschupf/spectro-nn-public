@@ -1,0 +1,238 @@
+# UNet loss-balance search — v8b. Restart of v8 (same stage) under a repaired
+# objective.
+#
+# Stage 1 (search_arch_v7) : search architecture, loss FIXED to v4-best.
+# Stage 2 (v8 -> this file): search loss, architecture FIXED to stage 1's winner.
+#
+# WHY A RESTART, NOT A CONTINUATION
+# v8 ran 40 trials (10 complete, 28 pruned, 1 fail) on ONE worker between
+# 2026-09-09 and 2026-09-14. Its read-out found three things wrong with the
+# study itself, none visible from the objective values alone.
+#
+# 1. The epoch-60 rung selected AGAINST the trials the stage exists to find.
+#    Hyperband with min_resource 60 / max 300 / eta 3 has two brackets:
+#    bracket 0 prunes at 60 and 180, bracket 1 at 180 only. Trials land in a
+#    bracket by hash. Every one of v8's seven best finished trials (#8 #17
+#    #25 #35 #37 #38 #39) sat in bracket 1 — none ever faced the 60-epoch
+#    cut. Bracket 0 finished 3 of 22. The epoch-60 value had rank rho -0.08
+#    with the epoch-180 value (n=22) and -0.72 with the final steady state
+#    (n=10): NOT noise but the wrong sign, and the sign flips on exactly the
+#    dimensions v8 added — pvc_l2_lesion_weight +0.48 at 60 / -0.61 at the
+#    tail, gaussblurred +0.23 / -0.64, pvc_l1_other_weight -0.36 / +0.53.
+#    High-L2-lesion trials train slower for the first 60 epochs and finish
+#    better; 59% of trials with l2_lesion > 1.5 were cut at 60 vs 33% of the
+#    rest. TPE reads a prune as "bad", so its model drifted away from the L2
+#    corner the study was built to explore.
+#    The epoch-180 value had rho +0.75 with the steady state — that rung
+#    works. Hence a single rung at 180: plain ASHA, no bracket lottery.
+#
+# 2. Half of the final ranking came from terms the pruner never saw. The
+#    per-epoch selection metric was a sub-sum of the objective (RC terms and
+#    body NMAE); the final score added contrast recovery, false hotspots,
+#    leakage. Objective minus best selection value ranged 0.15..0.27 and
+#    varied by 0.12 between trials against a 0.19 spread of the objective:
+#    #37 had the 3rd-best selection value and the 2nd-worst objective. Fixed
+#    in code, not here: prune_metric "objective" now scores every term of
+#    objective_weights with the same function the optimizer uses
+#    (core.metrics.objective), so pruning, best_model.pt and the final score
+#    are one axis.
+#
+# 3. Two terms measured the wrong thing (see the objective_weights block).
+#
+# THE BOUNDS. Three sat where the finished trials wanted to go. Against the
+# steady-state score (mean of the epochs >= 250, n=10): l2_lesion rho -0.61
+# with the best trials at 1.4..2.2 of a 0..2.5 box; gaussblurred rho -0.64
+# with the best at 0.9..1.2 of 0..1.5; l1_other rho +0.53 with the best at
+# 0.11..0.20 against a 0.1 floor. Each is widened in the direction the data
+# points; nothing is narrowed.
+#
+# WHAT V8 ALREADY SETTLED (and this file keeps)
+# The landscape is flat: 9 of 10 finished trials sit within 0.05 of each
+# other at steady state (1.06..1.11 vs 1.10..1.17 for v7b's 64x5 winners).
+# The median-of-3 selection window worked — objective-vs-minimum rank rho fell
+# from 0.95 (v7b) to 0.71.
+enabled: true
+study_name: spectro-exp1-loss-search-v8b
+n_trials: 1000
+timeout_seconds: 597600
+sampler: tpe
+# ASHA = one SuccessiveHalving ladder, no brackets. With min_resource 180 and
+# 300 epochs there is exactly one rung (the next would be 540): a trial is
+# kept past epoch 180 only if its median-of-3 objective is in the top third
+# of every epoch-180 value the study has seen. Hyperband with min_resource
+# 180 would build the same single bracket; asha says so plainly.
+pruner: asha
+storage: journal://${data.output_dir}/optuna/study.journal
+load_if_exists: true
+# Rung at 180 only (v8: 60/180, v7b: 50/150, v5..v7: 25/75/225). See point 1
+# above for why 60 is gone. Cost: a trial cut at 180 still spends 2.9 of the
+# 4.7 h a full one takes (v8 measured ~57 s/epoch on one B200), so the rung
+# saves ~40% per cut rather than the ~80% the 60-rung promised — but the
+# 60-rung's savings were spent killing the right answer. The rung lands on a
+# validation epoch (evaluation.validate_every_n_epochs: 5).
+min_resource: 180
+max_resource: 300
+reduction_factor: 3
+multi_objective: false
+
+# The study objective itself, every term of objective_weights, measured on
+# the same seam-free full-volume validation inference the final score uses
+# (point 2 in the header). "recovery" — the name v5..v8 used — is an accepted
+# alias that now means the same thing.
+prune_metric: objective
+
+# Fixed reference loss for the fallback prune path only (prune_metric above
+# takes precedence). Unchanged from v5..v8.
+prune_reference_loss:
+  pvc_weight: 1.0
+  dice_weight: 0.0
+  pvc:
+    weight_l1_body: 1.0
+    weight_l1_other: 0.25
+    weight_l1_kidney: 0.5
+    weight_l1_lesion: 0.5
+    weight_false_hotspot: 1.0
+    weight_boundary_rmse: 0.0
+    weight_gaussblurred_gradient: 0.3
+
+# NOT comparable with v8 (or v7): three changes, each fixing something the
+# v8 read-out showed the old objective could not see.
+#
+#   1. lesion_each_rc (NEW, 1.5 — the largest single weight). The pooled
+#      `lesion` region is activity-weighted, so its RC is the big, hot
+#      lesions' RC and its hot core is the single hottest lesion's peak;
+#      small lesions, where the partial-volume effect is largest and
+#      dosimetry needs every one, barely registered. This term scores every
+#      lesion label of every validation case, pooled over the cohort, each
+#      weighted by max(V, lesion_min_volume_ml) ** -lesion_size_weight_exponent.
+#      The schema defaults apply: exponent 1/3 (the expected partial-volume
+#      deficit scales with surface/volume ∝ V^-1/3, so a 1 ml lesion counts
+#      1.0, 5 ml 0.58, 30 ml 0.32), floor 1 ml, lesions under 8 voxels
+#      (0.5 ml, below the system resolution) not scored. The lesion group is
+#      now 3.5 against the kidneys' 2.0 — bone metastases are the target.
+#   2. false_positive now excludes the kidneys. It read overshoot over body
+#      minus lesions, kidneys INCLUDED, so every recovered kidney peak was
+#      charged as a hallucinated hotspot while kidney_rc asked for exactly
+#      that peak. The loss term of the same name had the same mask; both
+#      now use lesion-map label 0 only. Kept one-sided on purpose: in
+#      non-organ tissue undershoot is not a partial-volume failure,
+#      overshoot is invented uptake.
+#   3. kidney_crc / lesion_crc dropped (0.5 -> 0). Contrast recovery is the
+#      region-to-body activity ratio over the target's; with body RC pinned
+#      near 1 by body_rc it restates the region RC. global_nmae (0.01) was
+#      never measured by the evaluator's summary metrics and is dropped too.
+#
+# Everything else is v8's. The peak-sensitive RC variants (*_hotcore,
+# *_voxel) stay because the premise of the L2 terms is peak recovery and a
+# mean RC cannot see the peak.
+objective_weights:
+  kidney_rc: 1.0
+  lesion_rc: 1.0
+  kidney_rc_hotcore: 0.5
+  lesion_rc_hotcore: 0.5
+  kidney_rc_voxel: 0.5
+  lesion_rc_voxel: 0.5
+  body_rc: 0.5
+  body_rc_voxel: 0.5
+  lesion_each_rc: 1.5
+  kidney_crc: 0.0
+  lesion_crc: 0.0
+  body_nmae: 2.0
+  global_nmae: 0.0
+  background: 0.5
+  false_positive: 1.0
+
+search_space:
+  # --- Optimizer / schedule (2 dims) --- unchanged from v8.
+  # The low end of the LR range looks bad (the one finished trial below 1e-5,
+  # #2 at 9e-6, is the only clear loser at steady state 1.28) but it is NOT
+  # narrowed: three re-run v8 configurations sit near it and the sampler
+  # should score that corner itself. pct_start correlates -0.72 with the
+  # objective (later peak better) and the best trial sat at 0.39 of a 0.45
+  # cap; the cap stays because a one_cycle peak past epoch ~135 would put
+  # the 180-epoch rung at or before peak LR, the noisiest point of the
+  # curve, and prune those trials on noise.
+  learning_rate:
+    min: 0.000005 # 5e-6
+    max: 0.0002 # 2e-4
+    log: true
+  lr_scheduler_pct_start:
+    min: 0.05
+    max: 0.45
+
+  # --- L1 loss balance (7 dims) ---
+  # pvc_weight is NOT searched (see v8: non-identifiable against dice_weight;
+  # pinned to 1.0 in experiment/search_loss_v8b.yaml).
+  #
+  # pvc_l1_other_weight floor lowered 0.1 -> 0.0: the trials that finished
+  # best had 0.11..0.20 and lower was better (rho +0.53), so the floor was
+  # binding. 0 is a legitimate setting — it hands the out-of-organ body to
+  # the L2/body terms entirely.
+  dice_weight:
+    min: 0.4
+    max: 0.8
+  pvc_l1_other_weight:
+    min: 0.0
+    max: 0.5
+  pvc_l1_kidney_weight:
+    min: 0.0
+    max: 0.5
+  pvc_l1_lesion_weight:
+    min: 0.0
+    max: 0.25
+  pvc_boundary_rmse_weight:
+    min: 0.0
+    max: 0.3
+  # The false-hotspot LOSS term now also excludes the kidneys (same fix as
+  # the objective's false_positive), so a v8 value of this weight is not the
+  # same loss as a v8b value — one more reason the re-run configurations are
+  # scored afresh rather than copied with their scores.
+  pvc_false_hotspot_weight:
+    min: 0.0
+    max: 1.5
+  # Cap raised 1.5 -> 2.0: rho -0.64 with the steady state, best trials at
+  # 0.9..1.4 of the old 1.5 cap.
+  pvc_gaussblurred_gradient_weight:
+    min: 0.0
+    max: 2.0
+
+  # --- L2 loss balance (3 dims) ---
+  # v8's bounds were a scale estimate (10x the L1 counterpart). The catalog
+  # check v8's header asked for (realised loss_l2_*/loss_l1_* ratios after ~20
+  # completions) has still not been done — do it from v8's tracked runs before
+  # this study gets deep, and re-centre if the ratio is far from 1.
+  #
+  # pvc_l2_lesion_weight cap raised 2.5 -> 5.0: the strongest single signal
+  # in v8 — rho -0.61 with the steady state, the best trials at 1.4..2.2 of a
+  # 2.5 box, and the parameter the 60-rung was selecting against. l2_body
+  # and l2_kidney keep their boxes: lower l2_body is better (rho +0.55) and 0
+  # is already in range; l2_kidney's correlation (-0.42, n=10) is too weak to
+  # move a bound on.
+  pvc_l2_body_weight:
+    min: 0.0
+    max: 10.0
+  pvc_l2_kidney_weight:
+    min: 0.0
+    max: 5.0
+  pvc_l2_lesion_weight:
+    min: 0.0
+    max: 5.0
+
+  # --- Deliberately NOT searched --- unchanged from v8.
+  search_patch_size: false
+
+# WARM START — by re-running, not by copying scores.
+# The objective changed, so a v8 score is not a v8b score and the epoch-180
+# rung values are on another axis: neither can be copied into this study
+# (scripts/warm_start_study.py's default mode does exactly that and is the
+# right tool only while the objective is unchanged). Instead the best v8
+# CONFIGURATIONS are queued as this study's first trials and trained again
+# under the new objective:
+#   python scripts/warm_start_study.py <v8 journal> spectro-exp1-loss-search-v8 \
+#       <v8b journal> spectro-exp1-loss-search-v8b --enqueue 8 --rank-by tail
+# TPE then starts from real observations on the new axis and the region v8
+# found good is re-tested at the same time. --rank-by tail orders v8's
+# finished trials by their steady-state selection value (mean over epochs
+# >= 250) rather than by objective: v8's objective was half decided by terms
+# its selection never optimised, so the tail is the better witness of which
+# configurations train well. Cost ~8 x 4.7 h, one day on two B200 workers.

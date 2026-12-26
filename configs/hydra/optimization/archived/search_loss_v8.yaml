@@ -1,0 +1,204 @@
+# UNet loss-balance search — v8. STAGE 2 of a two-stage split.
+#
+# Stage 1 (search_arch_v7) : search architecture, loss FIXED to v4-best.
+# Stage 2 (this file)      : search loss, architecture FIXED to stage 1's winner.
+#
+# WHY THE L2 TERMS EXIST
+# Every search so far (v3..v6) has balanced L1 terms only. L1 weights every
+# voxel error equally, so it is minimised by predicting toward the local mean:
+# that undershoots peak activity and pulls RC below 1, which is the exact
+# deviation this study's |1 - RC| objective penalises. search_l1_v6.yaml's own
+# header documents the same mechanism from the other side — sampling more
+# pvc_l1_lesion_weight LOWERED the L1 ruler while RAISING the recovery penalty.
+#
+# L2's gradient scales with the error instead of being constant, so it pushes
+# hardest exactly where the undershoot lives (lesion and kidney peaks). v7 gives
+# the sampler both rulers per region and lets it find the trade rather than
+# assuming one. weight_l2_other exists in the schema but is deliberately NOT
+# searched: outside the body the same error-scaling property chases scatter
+# noise outliers, which is the one place L2 is expected to hurt.
+#
+# STAGING — this is the LOSS stage, not a joint search.
+# The architecture (filters, blocks, activation) is NOT sampled here: pin it in
+# experiment/search_loss_v8.yaml to whatever search_arch_v7 wins. Reason for
+# splitting: v6 already carries 12 dimensions, and adding three L2 dims on top
+# of the architecture dims would put 15 against a budget that produced 11
+# COMPLETE trials out of 84 in v5.
+#
+# CONFIRMING STAGE 1 — after this study has a winner, re-run stage 1's top 2-3
+# architectures under the loss found here. Stage 1 ranks architectures under
+# v4-best weights tuned at 128x5, so its ranking carries a mild pull toward that
+# corner; this is the check that the winner survives the re-tuned loss.
+enabled: true
+study_name: spectro-exp1-loss-search-v8
+n_trials: 1000
+timeout_seconds: 597600
+sampler: tpe
+pruner: hyperband
+storage: journal://${data.output_dir}/optuna/study.journal
+load_if_exists: true
+# Rungs at 60 / 180 epochs (v5..v7: 25/75/225, v7b: 50/150). v7b measured its
+# rungs against the 11 finished trials: the epoch-50 value had rank rho -0.13
+# with the final objective (a coin flip, but cheap — 14 prunes, 14% of the
+# GPU-hours) and the epoch-150 value rho 0.40, yet the 15 trials cut there
+# cost 58% of the study. Validation noise per check was 0.29 at 50-100 epochs,
+# 0.20 at 100-150, 0.07 at 150-200 and 0.02 past 200, against a 0.18 spread
+# between finished trials — so a decisive rung has to sit past 150. With the
+# median-of-3 window in experiment/search_loss_v8.yaml the first rung reads a
+# 15-epoch median rather than one pass, which is what lets it stay this early
+# as a divergence catch; the ranking decision moves to 180. Both rungs land on
+# a validation epoch (evaluation.validate_every_n_epochs: 5).
+min_resource: 60
+max_resource: 300
+reduction_factor: 3
+multi_objective: false
+
+# Unchanged from v6: rank trials on the study's own objective axis. v5's L1
+# proxy ruler correlated NEGATIVELY with the final objective (rho -0.39 /
+# -0.58 / -0.51 at the three rungs), so Hyperband was preferentially keeping
+# the trials that finished worse. That fix matters more here, not less: with
+# L2 terms in play the loss scalar and the RC objective diverge further still.
+# The prune penalty now also carries the peak-sensitive RC variants (*_hotcore,
+# *_voxel) — see the same note in search_arch_v7.yaml. That matters most in
+# THIS stage: the whole premise of the L2 terms is peak recovery, and a pruner
+# ranking on mean RC alone cannot see the peak at all, so it would have killed
+# the very trials the L2 dimensions were added to find.
+prune_metric: recovery
+
+# Fixed reference loss for the fallback prune path only (prune_metric above
+# takes precedence). Unchanged from v5/v6 — kept identical so a v8 trial's
+# fallback signal stays comparable with the earlier studies'.
+prune_reference_loss:
+  pvc_weight: 1.0
+  dice_weight: 0.0
+  pvc:
+    weight_l1_body: 1.0
+    weight_l1_other: 0.25
+    weight_l1_kidney: 0.5
+    weight_l1_lesion: 0.5
+    weight_false_hotspot: 1.0
+    weight_boundary_rmse: 0.0
+    weight_gaussblurred_gradient: 0.3
+
+# Identical to search_arch_v7 — that is what makes stage 1's winner a valid
+# input to this stage. See v7's header for the three changes that make these
+# values NOT comparable with v4/v5/v6, one of which (false_positive reading the
+# evaluation metric rather than the loss component) is load-bearing HERE
+# specifically: this stage searches pvc_false_hotspot_weight down to 0, and
+# PVCLoss reports a hard 0.0 for that component whenever its weight is 0. The
+# old wiring therefore paid a trial the full false_positive term for switching
+# the loss term off — an objective leak the sampler would have found fast.
+objective_weights:
+  kidney_rc: 1.0
+  lesion_rc: 1.0
+  kidney_rc_hotcore: 0.5
+  lesion_rc_hotcore: 0.5
+  kidney_rc_voxel: 0.5
+  lesion_rc_voxel: 0.5
+  body_rc: 0.5
+  body_rc_voxel: 0.5
+  kidney_crc: 0.5
+  lesion_crc: 0.5
+  body_nmae: 2.0
+  global_nmae: 0.01
+  background: 0.5
+  false_positive: 1.0
+
+search_space:
+  # --- Optimizer / schedule (2 dims) ---
+  # LR range WIDENED to exactly match search_arch_v7's. Stage 1 ranks
+  # architectures over 5e-6..2e-4 and then hands its winner here; a stage-2
+  # range of 1e-5..5e-5 (v6's, what this file used to carry) would evaluate
+  # that winner at learning rates stage 1 never offered it, and would exclude
+  # the higher end outright if stage 1 picks a small architecture — precisely
+  # the case the widened stage-1 range exists to serve. The two stages must
+  # cover the same LR interval for the hand-off to mean anything.
+  learning_rate:
+    min: 0.000005 # 5e-6
+    max: 0.0002 # 2e-4
+    log: true
+  lr_scheduler_pct_start:
+    min: 0.05
+    max: 0.45
+
+  # --- L1 loss balance (7 dims) ---
+  #
+  # pvc_weight is NOT searched (it was, in v6). PVCLoss pins weight_l1_body as
+  # its anchor at 1.0, so pvc_weight only rescales the whole PVC block against
+  # dice_weight — the same quantity dice_weight already sets. Searching both
+  # parameterises one degree of freedom with two, and the leftover overall
+  # gradient scale is absorbed by the learning rate, which is also searched.
+  # That is a 3-parameter, 2-dimensional family: TPE spends its budget mapping
+  # a flat ridge instead of the loss balance. Fixing pvc_weight = 1.0 in
+  # experiment/search_loss_v8.yaml costs no expressiveness and returns a dim.
+  #
+  # Three upper bounds raised. v4-best (the point this whole two-stage design
+  # is anchored on) sits at or near the ceiling of each, which is the standard
+  # signal that the optimum may lie outside the box:
+  #   boundary_rmse       0.0886 -> was 89% of a 0..0.1 range  (now 0..0.3)
+  #   false_hotspot       0.7877 -> was 79% of a 0..1.0 range  (now 0..1.5)
+  #   gaussblurred_grad   0.7790 -> was 78% of a 0..1.0 range  (now 0..1.5)
+  # Every range still contains the v4-best value, so nothing already known to
+  # work has been excluded.
+  dice_weight:
+    min: 0.4
+    max: 0.8
+  pvc_l1_other_weight:
+    min: 0.1
+    max: 0.5
+  pvc_l1_kidney_weight:
+    min: 0.0
+    max: 0.5
+  pvc_l1_lesion_weight:
+    min: 0.0
+    max: 0.25
+  pvc_boundary_rmse_weight:
+    min: 0.0
+    max: 0.3
+  pvc_false_hotspot_weight:
+    min: 0.0
+    max: 1.5
+  pvc_gaussblurred_gradient_weight:
+    min: 0.0
+    max: 1.5
+
+  # --- L2 loss balance (3 dims, NEW) ---
+  # Each bound is 10x its L1 counterpart's, and now consistently so. Inputs are
+  # percentile-normalised (input_normalization.percentile: 99.9), so a typical
+  # in-region error is O(0.1) and its square is O(0.01) — an L2 weight equal to
+  # its L1 counterpart would contribute roughly an order of magnitude less and
+  # the dimension would be inert. The three L1 counterparts are body 1.0
+  # (pinned in losses/l1.yaml), kidney 0.5 and lesion 0.25, hence 10.0 / 5.0 /
+  # 2.5. The body bound used to be 2.0, which is 2x its counterpart rather than
+  # 10x, so that dimension could only ever reach ~20% of the body L1
+  # contribution — it was capped below the regime the header claimed to be
+  # exploring. Each range still includes 0, so the sampler can switch a term
+  # off and recover pure-L1 behaviour.
+  #
+  # These bounds are a scale estimate, not a measurement. PVCLoss logs
+  # loss_l2_body / loss_l2_kidney / loss_l2_lesion next to their L1 twins, so
+  # after ~20 completions read the realised ratio off those and re-centre the
+  # ranges rather than leaving this first guess in place for 1000 trials. Read
+  # them only from trials whose corresponding weight was > 0: PVCLoss
+  # short-circuits each L2 term to a hard 0.0 when its weight is 0, so
+  # including those completions would bias the observed ratio toward zero.
+  pvc_l2_body_weight:
+    min: 0.0
+    max: 10.0
+  pvc_l2_kidney_weight:
+    min: 0.0
+    max: 5.0
+  pvc_l2_lesion_weight:
+    min: 0.0
+    max: 2.5
+
+  # --- Deliberately NOT searched ---
+  # pvc_weight: see the L1 block above — non-identifiable against dice_weight.
+  # Architecture (filters / blocks / activation): pinned, see the header.
+  # patch/batch: pinned to stage 1's, which is the point — stage 2 has to score
+  # its winner under the same conditions stage 1 ranked it under. (v4's "patch
+  # 224 and batch 8+ are unconditional OOMs" no longer holds on a B200; see the
+  # measured frontier in search_arch_v7.yaml. That reopens them as a design
+  # choice, not as a memory constraint, and this stage is not where to spend it.)
+  # pvc_l2_other_weight: see header — L2 on background chases scatter noise.
+  search_patch_size: false

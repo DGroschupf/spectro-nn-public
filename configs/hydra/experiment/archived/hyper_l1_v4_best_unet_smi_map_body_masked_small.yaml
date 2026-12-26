@@ -1,0 +1,160 @@
+# @package _global_
+# CAVEAT (2026-09 audit): runs of this preset trained before the rho_map
+# normalisation fix fed a constant second input channel (HU window applied
+# to a g/cm3 density map, see docs/hydra.md) and are effectively
+# single-channel models — not comparable with runs after the fix.
+# Small / local-GPU variant of hyper_l1_v4_best_unet_smi_map_body_masked.
+#
+#   spectro train +experiment=hyper_l1_v4_best_unet_smi_map_body_masked_small
+#
+# Same recipe as the parent (smi_map target, body-masked inputs, l1 losses,
+# smart cropping, the v4 trial #6 loss weights) scaled to fit a single local
+# machine (~95 GB available). The parent OOMs there: 128 filters x 5 blocks at
+# 192^3 with batch_size 4 needs cluster-class memory.
+#
+# WHAT IS PRESERVED, AND WHY
+# The v4 search found the model fundamentally needs the 192^3 patch to see
+# global body context; every parameter tendency in that study is downstream of
+# that. So patch_size stays at 192 here, num_blocks stays at 5, and the memory
+# is bought back from the two knobs that cost the least evidence:
+#
+#   * batch_size 4 -> 2      ~2x activation memory
+#   * num_filters 128 -> 96  ~1.33x
+#
+# This is a light trim, not a toy: the model keeps its depth and its full
+# spatial footprint, and three quarters of its width. Combined headroom is
+# ~2.7x, which is a first attempt — see the ladders at the bottom.
+#
+# On AMP: use_amp/amp_dtype below are restated for visibility only — they are
+# already the group default in training/standard.yaml, so the parent runs with
+# bfloat16 autocast too. No memory is gained relative to the parent, which is
+# why the budget above does not count it. Two further caveats: trainer.py gates
+# autocast on `device.type == "cuda"`, so on an Apple-Silicon (mps) run it is a
+# no-op entirely; and autocast wraps only the training step — the evaluator
+# runs the model in fp32, so the full-volume eval peak is an fp32 peak.
+#
+# Also preserved verbatim from trial #6, since the search says these carry the
+# result: the tuned learning rate (the tendency is *lower* is better —
+# performance degraded toward 2.5e-05 — so do NOT raise it to compensate for
+# the smaller batch), and the loss balance, especially
+# weight_false_hotspot (0.78) and weight_gaussblurred_gradient (0.77). Those
+# two must stay in the 0.70-0.85 band; the network hallucinates PSMA uptake
+# without them. The near-zero kidney/lesion L1 weights are intentional — the
+# study's models scored via the RC objectives plus the broad "other" L1 weight,
+# not direct voxel L1 on the hot regions.
+#
+# full_volume_inference stays TRUE — seam-free whole-volume evaluation is a
+# requirement, not a tunable, so the numbers stay comparable. It is also the
+# peak-memory moment of the run: eval allocates a full-volume fp32 activation
+# stack (no autocast on that path), so the training-side trims above are partly
+# there to leave room for it. Only num_filters/num_blocks shrink that peak —
+# batch_size does not, since eval runs one volume at a time regardless.
+#
+# The schedule is the parent's, untouched: num_epochs 1000 with
+# early_stopping_patience 500. This is a full-length run, not a smoke test —
+# only model width and batch size are trimmed.
+#
+# IF THIS STILL OOMs, in order: batch_size 2 -> 1, then num_filters 96 -> 64,
+# then 64 -> 32, then num_blocks 5 -> 4. Touch patch_size LAST — stepping
+# cropping.patch_size and training.patch_size down together to 128 leaves the
+# regime the search validated, which is the one thing worth protecting.
+# Gradient accumulation is not available in TrainingConfig, so the effective
+# batch cannot be recovered once batch_size drops.
+#
+# If the OOM lands specifically in evaluation rather than training, only
+# num_filters and num_blocks help — dropping batch_size will not move it.
+#
+# IF IT RUNS COMFORTABLY: batch_size 2 -> 4 first (that restores the searched
+# value), then num_filters 96 -> 128, which lands exactly on the parent.
+# cache_rate stays 0.0 regardless — at 192^3 the sample cache is what eats host
+# RAM, independent of model memory.
+#
+# NOTE: narrowed width means metrics from this config are NOT directly
+# comparable to the parent's — same recipe and same schedule, smaller model.
+defaults:
+  - override /model: unet
+  - override /losses: l1
+  - override /cropping: smart
+
+data:
+  output_dir: ${auto_data:output_dir}/exp1-l1-best-v4-search-4fwhm-smi-map-body-masked-small
+  volumes:
+    target: smi_map
+    # smi_map is the ground truth here, so it is also loaded raw (unnormalized)
+    # as an eval-only passthrough, same as the parent config.
+    passthrough:
+      - smi_map
+
+model:
+  unet:
+    # 96 instead of the searched 128. Width is the only capacity sacrificed —
+    # depth and patch_size stay at the searched values. See header.
+    num_filters: 96
+    num_blocks: 5
+    use_batchnorm: false
+
+input_normalization:
+  clip_to_unit_range: false
+  # The mode this config family exists for: zero out everything outside
+  # data.body_mask_key on the model input channels.
+  zero_outside_body: true
+
+training:
+  num_epochs: 1000
+  # Trial #6 ran at 4; every v4 attempt at 8 or 12 crashed, so 4 was already
+  # the hardware ceiling on cluster GPUs. Halved to 2 for local headroom.
+  batch_size: 2
+  num_workers: 2
+  # Unchanged from the searched trial — the global-context requirement.
+  patch_size: 192
+  early_stopping_patience: 500
+  # Already the training/standard.yaml default (the parent inherits the same
+  # values) — restated here only so the local run's precision is explicit.
+  # bfloat16 needs no loss scaling, so the GradScaler stays off.
+  use_amp: true
+  amp_dtype: bfloat16
+  # Unchanged from trial #6. Tendency is lower-is-better; do not raise.
+  learning_rate: 0.000013083311508052607
+  gradient_clip_norm: 0.5
+  lr_scheduler:
+    scheduler_type: one_cycle
+    # OneCycleLR reads pct_start, not warmup_epochs, so this value is inert;
+    # kept for parity with the parent config.
+    warmup_epochs: 8
+    pct_start: 0.3
+  compile_model: false
+
+cropping:
+  # Smart cropping at the searched 192^3.
+  patch_size: [192, 192, 192]
+
+losses:
+  pvc_weight: 1.147790884468645
+  dice_weight: 0.5401293618682346
+  pvc:
+    # Weights below were searched with the legacy whole-patch L1 denominator;
+    # keep it so this preset reproduces the trial (see PVCLossConfig).
+    region_normalized_l1: false
+    weight_l1_body: 1.0
+    weight_l1_kidney: 0.08989803892893222
+    weight_l1_lesion: 0.004942471370170842
+    weight_l1_other: 0.2886275005552116
+    weight_boundary_rmse: 0.08860520850169339
+    # Anti-hallucination and smoothness terms — keep in 0.70-0.85.
+    weight_false_hotspot: 0.7876818609181578
+    weight_gaussblurred_gradient: 0.7789833670843725
+
+evaluation:
+  # Required, same as the parent: seam-free single forward pass over the whole
+  # volume. Sliding-window stripes would make the numbers incomparable, so this
+  # stays on even though it is the peak-memory moment of the run. It auto-falls
+  # back to sliding-window on OOM — if the logs show that fallback firing, the
+  # eval is no longer seam-free and the run needs more headroom, not a config
+  # tweak here.
+  full_volume_inference: true
+  # Only takes effect on the OOM fallback path.
+  use_shifted_window_inference: true
+  cpu_stage_base_prediction_for_shifted_inference: true
+  inference_overlap: 0.5
+  val_after_training: true
+  final_test_after_training: true

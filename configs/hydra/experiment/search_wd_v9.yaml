@@ -1,0 +1,107 @@
+# @package _global_
+# Weight-decay search v9 — the first study to vary explicit regularisation.
+# Use with: spectro optimize +experiment=search_wd_v9
+#
+# Every study before this one ran unregularised. weight_decay was not tuned to
+# zero; the field did not exist and torch.optim.Adam took its library default,
+# so lambda = 0 in v4, v5, v6, arch-v7, v8 and v8b alike. This study puts it on
+# an axis for the first time, with everything else pinned.
+#
+# THE PINS BELOW COME FROM hyper_l1_v4_t96_best_unet_smi_map_body_masked —
+# trial #96 of study spectro-exp1-l1-search-v4, the best fully determined
+# configuration recorded in this repo. They are copied verbatim so this study
+# differs from that reference run in exactly one respect: the regulariser.
+#
+# WHEN v8b FINISHES, RE-PIN. Stage 2 (search_loss_v8b) is searching the loss
+# balance against a repaired objective and will supersede these loss weights.
+# This study's *answer* — does weight decay help, and at what magnitude — is
+# about the optimizer, not the loss balance, so it does not need to wait; but a
+# v10 that re-runs it on v8b's winner is the honest follow-up, not a
+# formality. Note the objective_weights in optimization/search_wd_v9.yaml are
+# v8b's, not v4's, so the score here is comparable to v8b and NOT to the
+# v4-era numbers quoted in the reference config's header.
+#
+# CAVEAT inherited from the reference config: runs trained before the rho_map
+# normalisation fix fed a constant second input channel and are effectively
+# single-channel models. This study trains fresh, so it is on the fixed side.
+defaults:
+  - override /model: unet
+  - override /losses: l1
+  - override /optimization: search_wd_v9
+  - override /cropping: smart
+
+data:
+  # Same subfolder under every machine's training_data_root (rsynced nuk -> core).
+  training_data: pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2
+  output_dir: ${auto_data:output_dir}/exp1-search-wd-v9
+  volumes:
+    target: smi_map
+    passthrough:
+      - smi_map
+
+model:
+  unet:
+    # PINNED (v4 trial #96): 128 filters x 5 blocks. Not searched here —
+    # capacity is the one axis the grokking scaling law finds least important
+    # (H^-0.27 against lambda^-0.64), and a second axis would make lambda's
+    # effect unattributable in a landscape v8b already measured as flat.
+    num_filters: 128
+    num_blocks: 5
+    use_batchnorm: false
+
+input_normalization:
+  clip_to_unit_range: false
+  zero_outside_body: true
+
+training:
+  num_epochs: 300
+  batch_size: 4
+  num_workers: 4
+  patch_size: 192
+  gradient_clip_norm: 0.5
+  # SEARCHED: optimizer_type and weight_decay (see the optimization config).
+  # Stated here so the starting point is visible rather than implied — these
+  # are what every trial would use if the search space were removed, and what
+  # the reference run actually used.
+  optimizer_type: adam
+  weight_decay: 0.0
+  # Norm gains and biases stay out of the decayed group. Decaying a 1-D
+  # normalisation gain rescales that layer's output instead of penalising
+  # complexity, which would confound the axis under test.
+  weight_decay_skip_norm_and_bias: true
+  lr_scheduler:
+    scheduler_type: one_cycle
+    pct_start: 0.3
+  compile_model: false
+
+cropping:
+  patch_size: [192, 192, 192]
+
+losses:
+  # PINNED verbatim from v4 trial #96.
+  pvc_weight: 1.3105066232356553
+  dice_weight: 0.5072802744021242
+  pvc:
+    region_normalized_l1: false
+    weight_l1_body: 1.0
+    weight_l1_kidney: 0.07105910766721499
+    weight_l1_lesion: 0.00030438343797553613
+    weight_l1_other: 0.20366706830660763
+    weight_boundary_rmse: 0.01034245903345624
+    weight_false_hotspot: 0.6698794089771947
+    weight_gaussblurred_gradient: 0.4610935761608186
+
+evaluation:
+  validate_every_n_epochs: 5
+  selection_smoothing_window: 3
+  # ON, unlike v8b. v8b switched tier-1 patch validation off because "a search
+  # reads neither the patch curve nor the train/val gap" — this search reads
+  # exactly that. train_val_gap/loss_total is the only measurement that
+  # distinguishes the two ways weight decay can lower the weight norm:
+  # compression at constant fit (what we want) versus underfitting (what we
+  # do not). Without it a decayed trial that simply fits worse is
+  # indistinguishable from one that generalises better.
+  fast_validation:
+    enabled: true
+  full_volume_inference: true
+  val_after_training: true

@@ -1,0 +1,163 @@
+# @package _global_
+# SwinFIR single training with the safe UNet's loss (v8c trial #2), 300 epochs — the network comparison without the loss in the way.
+# Use with: spectro train exp1_swinfir_v8c2loss
+#
+# exp1_swinfir_v8bloss answered "is SwinFIR competitive?" with yes: on the 108
+# validation cases both saw, 150 epochs of SwinFIR under the v8b #0 loss scored
+# 1.61 against the safe UNet's 1.69, with the best lesion recovery of any model
+# (per-lesion RC 0.90, 1-5 ml 0.84) and the worst body level (body RC 1.16,
+# false_positive 0.38 — the global residual passes the input's count excess
+# through). But that comparison changed two things at once: the network AND
+# the loss (v8b #0 vs v8c #2). This preset removes the second. The loss block
+# below is exp1_v7d2_v8c2_safe's, verbatim, so against that run the difference
+# is the network with the training recipe it was published with.
+#
+# WHAT COMES FROM WHERE
+#   * network, patch, batch, optimizer, schedule, normalization:
+#     exp1_swinfir_v8bloss (the paper's recipe: 64^3 patches at batch 4, AdamW,
+#     warmup + cosine, peak LR 2e-4, global residual, share_input_target_scale);
+#   * loss weights and dice weight: search_loss_v8c trial #2, moved as ONE
+#     bundle (the same reasoning as in exp1_v7d2_v8c2_safe: five finished v8c
+#     trials in 14 dimensions cannot credit any single weight);
+#   * objective and checkpoint selection: search_loss_v8c's weights, median of
+#     the last 3 validation passes — the axis every run in the set is read on;
+#   * cohort: the v2 intermittent cohort (540 / 140), the one the UNet set
+#     trained on. The e150 run trained on v1 (349 / 108), so its numbers were a
+#     lower bound; this run and the UNets share every validation case.
+#
+# NOT TAKEN FROM THE SAFE RUN: its optimizer half (AdamW at 5.0e-6, one_cycle,
+# weight decay 5e-5) — sampled for a 128x4 UNet at patch 160 and not obviously
+# transferable to a 1.4 M-parameter transformer at patch 64. The comparison
+# therefore reads "SwinFIR with its own recipe vs the UNet with its own", under
+# one loss.
+#
+# 300 EPOCHS, NOT 150
+#   The e150 run's objective was still falling at its last pass (-0.57 per 100
+#   epochs) while its cosine schedule had already annealed, so it was budget-
+#   limited. Here the anneal spans 300 epochs. Cost on a B200 with the v2
+#   train split: ~21 min per epoch (27 visits x 540 cases at 64^3) plus ~5 min
+#   per validation every 5 epochs -> ~4.4 days: one jobs-gpu-long job (7 d
+#   wall). If the long partition's shared B200 quota is taken, the fallback is
+#   a chain of 8 h jobs-gpu jobs (run_job_b200_1gpu.sh, then
+#   run_resume_b200_1gpu.sh with --dependency=afterany, ~15 links).
+#   This preset replaced the 300-epoch continuation of exp1_swinfir_v8bloss
+#   (output exp1-swinfir-v8bloss-e300, cancelled 2026-09-22 at epoch 12).
+#
+# COMPARE AGAINST
+#   exp1_v7d2_v8c2_safe (same loss, same cohort, same selection): value 1.62 on
+#   140 cases / 1.69 on the 108; per-lesion RC 0.76 (1-5 ml 0.70), body RC 0.98
+#   with the 168 h collapse (15/35 cases below 0.8), false_positive 0.19.
+#   And exp1_swinfir_v8bloss (same network, v8b #0 loss, v1 cohort, 150 ep):
+#   does the v8c #2 balance — 5x the lesion L1, 26x the kidney L2, 2x the
+#   false-hotspot and 4x the gradient weight of v8b #0 — hold SwinFIR's body
+#   level without costing its lesions?
+defaults:
+  - override /model: swinfir
+  - override /losses: l1
+  # Objective weights, prune_metric and prune_reference_loss from the v8c
+  # study; optimization.enabled is switched off below, so no study is created.
+  - override /optimization: search_loss_v8c
+  - override /cropping: smart
+
+data:
+  # Same subfolder under every machine's training_data_root (rsynced nuk -> core).
+  training_data: pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2
+  output_dir: ${auto_data:output_dir}/exp1-swinfir-v8c2loss-e300
+
+# The paper's network (Grigas & Maskeliunas 2026, Table 5), i.e. the
+# model/swinfir.yaml defaults, restated so the run does not change if those do:
+# embedding 64, 3 RSTBs x 4 Swin layers, 4 heads, 4^3 window, global residual.
+# 1.44 M parameters.
+model:
+  swinfir:
+    num_filters: 64
+    num_layers: 3 # RSTB count
+    num_blocks: 4 # Swin layers per RSTB
+    num_heads: 4
+    window_size: 4
+    global_residual: true
+
+input_normalization:
+  clip_to_unit_range: false
+  # OFF, as in the UNet set and exp1_swinfir_v8bloss.
+  zero_outside_body: false
+  # Required by the global residual: it adds the input to the output, which is
+  # only a correction when input and target share one scale. Already the value
+  # the UNet studies compose to.
+  share_input_target_scale: true
+
+optimization:
+  enabled: false
+
+training:
+  num_epochs: 300
+  batch_size: 4
+  num_workers: 4
+  patch_size: 64
+  gradient_clip_norm: 0.5
+  # Paper: AdamW, cosine-annealed, starting LR 2e-4, batch 4. It does not state
+  # a weight decay; 0.01 is torch's AdamW default, which "default
+  # configuration" implies.
+  optimizer_type: adamw
+  learning_rate: 0.0002
+  weight_decay: 0.01
+  weight_decay_skip_norm_and_bias: true
+  lr_scheduler:
+    scheduler_type: warmup_cosine
+    # Short linear warmup (as search_swinfir) — transformers are prone to an
+    # early blow-up at full LR from step one.
+    warmup_epochs: 8
+  # Eager: inductor failed on the SwinFIR3D graph in a local check.
+  compile_model: false
+
+cropping:
+  patch_size: [64, 64, 64]
+  # Visits each training patient (192/64)^3 = 27 times per epoch, so an epoch
+  # feeds the same voxels as one UNet epoch at patch 192.
+  reference_patch_size: 192
+
+losses:
+  # ---- FIXED LOSS: identical to exp1_v7d2_v8c2_safe -------------------------
+  # Study spectro-exp1-loss-search-v8c, trial #2 — the loss half of that
+  # run's bundle. Keep in step with the safe preset: if its loss is re-pinned,
+  # re-pin this too, or the network comparison silently becomes a loss
+  # comparison.
+  pvc_weight: 1.0
+  dice_weight: 0.45484054260742174
+  pvc:
+    region_normalized_l1: true
+    weight_l1_body: 1.0
+    weight_l1_other: 0.26730884328927457
+    weight_l1_kidney: 0.34365216414316496
+    weight_l1_lesion: 0.43084474495707775
+    weight_l2_body: 4.880573551275976
+    weight_l2_other: 0.0
+    weight_l2_kidney: 3.1525357821087656
+    weight_l2_lesion: 0.20612153478112294
+    weight_boundary_rmse: 0.06563420241556074
+    weight_false_hotspot: 1.1839462989031921
+    weight_gaussblurred_gradient: 1.0357188851711705
+    # Off, as in the safe run.
+    weight_metabolic_fidelity: 0.0
+    weight_focal_frequency: 0.0
+
+evaluation:
+  # Same cadence and selection as the UNet set.
+  validate_every_n_epochs: 5
+  selection_smoothing_window: 3
+  # Off, as in the UNet set: uncached, reloads every validation volume each
+  # epoch. The train/val gap is still logged from the full-volume pass.
+  fast_validation:
+    enabled: false
+  # Full-volume inference, as the UNet set scores (for SwinFIR: tiled at its
+  # fixed 64^3 input); falls back to sliding window on OOM.
+  full_volume_inference: true
+  val_after_training: true
+  # ON, unlike the rest of the set: the UNets and SwinFIR e150 have been scored
+  # on the test split (2026-09-22), so this run is scored there at the end as
+  # well — best_model.pt on the v2 test split, into checkpoints/evaluation/test.
+  final_test_after_training: true
+  # Off, as in the UNet set: the input's body counts exceed the target's by
+  # 3.5% (t24) to 15.5% (t168), and SwinFIR's residual already inherits that
+  # excess — rescaling to the input's counts would lock it in.
+  renormalize_to_input_counts: false

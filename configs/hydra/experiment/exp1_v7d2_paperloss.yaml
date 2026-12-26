@@ -1,0 +1,130 @@
+# @package _global_
+# UNet single training — search_arch_v7d trial #2's network and optimizer with the 3D-PET paper's loss (body L1 + metabolic fidelity + focal frequency).
+# Use with: spectro train exp1_v7d2_paperloss
+#
+# Paper: Grigas & Maskeliunas, "Metabolically Faithful 3D PET Restoration via
+# Volumetric Swin Transformers", Neuroinformatics 24:39 (2026), eq. 8-16.
+# This preset is exp1_v7d2_l1body plus the paper's two ported terms, so that
+# pair isolates what the terms add; network, optimizer, crop, objective and
+# selection are search_arch_v7d trial #2's, as in every v7d #2 preset.
+#
+# THE PAPER'S LOSS AND WHAT IS PORTED
+#   L = L_Char + L_MF + L_T + L_LPIPS + L_FFL, all at unit weight (eq. 16).
+#   * L_Char  Charbonnier over brain voxels, eps 1e-6 — body L1 here.
+#   * L_MF    metabolic fidelity: (1 - r) + |bias| / sd + |log sd ratio| over
+#             body voxels, per sample. One deviation (see PVCLoss): the bias is
+#             divided by the target's sd, not the prediction's.
+#   * L_FFL   focal frequency loss, alpha 1; 3D here, slice-wise in the paper.
+#   * L_T, L_LPIPS  VGG Gram texture and LPIPS — NOT ported (ImageNet RGB
+#             priors applied slice-wise; see search_swinfir's header).
+#
+# WHY NOT THE LITERAL UNIT WEIGHTS
+#   The paper's volumes are scaled so brain voxels sit at a few tenths. Ours
+#   are divided by the input's 99.9th body percentile, which puts body voxels
+#   at ~0.006 (t168) .. 0.07 (t24). L_MF is scale-free, L1 is not. Measured on
+#   val patches of this cohort with the input as stand-in prediction:
+#              body L1    L_MF    L_FFL
+#     t24      0.0262     0.467   9e-5
+#     t168     0.0048     0.718   3e-6
+#   At unit weights L_MF would be 18x (t24) to 150x (t168) the body L1 and
+#   L_FFL under 0.4% of it: a pure L_MF training with L_FFL switched off. In
+#   the paper's own scale L_MF leads the Charbonnier term by roughly 5-10x and
+#   L_FFL is a minor sharpening term. Weights 0.1 and 10 restore about that
+#   balance: L_MF 1.8x the body L1 at t24 and 15x at t168, L_FFL ~3% of it.
+#   The literal recipe is two overrides (give it its own data.output_dir):
+#     losses.pvc.weight_metabolic_fidelity=1.0 losses.pvc.weight_focal_frequency=1.0
+#
+# WHY THIS RUN IS WORTH ITS GPU HOURS ON THIS COHORT
+#   L_MF is computed per sample and is scale-free, so a t168 patch weighs as
+#   much as a t24 patch. Every other loss term in the repo is absolute in
+#   normalised intensity and falls 5.5x (L1) to 33x (L2) from t24 to t168. And
+#   its bias part penalises exactly the per-case body-scale error the v7d / v8c
+#   trials show (mean |1 - body RC| 0.09-0.16).
+#   What it lacks: any kidney- or lesion-specific term and any false-hotspot
+#   term. Lesions are a fraction of a percent of the body voxels, so expect
+#   good body calibration and an open question on small-lesion recovery — read
+#   the 1-5 ml class first.
+#
+# REFERENCE POINT (val split): the uncorrected input scores 4.05 — per-lesion
+# RC 0.275, body RC 1.093, false_positive 0.585 (see exp1_v7d2_l1body).
+#
+# As in the baseline, body L1 and L_MF see body voxels only; L_FFL covers the
+# whole patch and is the only term that constrains the prediction outside the
+# body. The objective's background term reports the leakage.
+defaults:
+  - override /model: unet
+  - override /losses: l1
+  # Objective weights and prune_metric of the v8c study: checkpoint selection
+  # runs on val/objective. optimization.enabled is off below, so no study.
+  - override /optimization: search_loss_v8c
+  - override /cropping: smart
+
+data:
+  # Same subfolder under every machine's training_data_root (rsynced nuk -> core).
+  training_data: pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2
+  output_dir: ${auto_data:output_dir}/exp1-v7d2-paperloss
+
+optimization:
+  enabled: false
+
+model:
+  unet:
+    # search_arch_v7d trial #2.
+    num_filters: 128
+    num_blocks: 4
+    use_batchnorm: false
+    activation: relu
+
+training:
+  num_epochs: 300
+  # search_arch_v7d trial #2 — identical to exp1_v7d2_l1body.
+  batch_size: 4
+  patch_size: 160
+  gradient_clip_norm: 0.5
+  optimizer_type: adam
+  learning_rate: 1.4441887509816338e-05
+  weight_decay: 0.0
+  lr_scheduler:
+    scheduler_type: one_cycle
+    pct_start: 0.3
+    max_lr_factor: 10.0
+  compile_model: false
+
+cropping:
+  patch_size: [160, 160, 160]
+  reference_patch_size: 192
+
+losses:
+  pvc_weight: 1.0
+  dice_weight: 0.0
+  pvc:
+    region_normalized_l1: true
+    # L_Char.
+    weight_l1_body: 1.0
+    # L_MF and L_FFL — see the header for the two weights.
+    weight_metabolic_fidelity: 0.1
+    weight_focal_frequency: 10.0
+    focal_frequency_alpha: 1.0
+    # Everything the paper's loss does not have.
+    weight_l1_other: 0.0
+    weight_l1_kidney: 0.0
+    weight_l1_lesion: 0.0
+    weight_l2_body: 0.0
+    weight_l2_other: 0.0
+    weight_l2_kidney: 0.0
+    weight_l2_lesion: 0.0
+    weight_boundary_rmse: 0.0
+    weight_false_hotspot: 0.0
+    weight_gaussblurred_gradient: 0.0
+
+evaluation:
+  # Identical to the other v7d #2 presets.
+  validate_every_n_epochs: 5
+  selection_smoothing_window: 3
+  fast_validation:
+    enabled: false
+  full_volume_inference: true
+  val_after_training: true
+  final_test_after_training: false
+  # Off on this cohort — see exp1_v7d2_l1body.
+  renormalize_to_input_counts: false

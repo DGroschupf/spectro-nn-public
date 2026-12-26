@@ -1,0 +1,27 @@
+# @package _global_
+# Recon-arm variant — exp1_v7d2_v8c2_safe trained on the penalised OSEM input
+# reconstructed without a PSF model (beta 0.05, no blur).
+# Use with: spectro train exp1_v7d2_v8c2_safe_beta005_noblur
+#
+# The middle arm of the recon comparison; the header of
+# exp1_v7d2_v8c2_safe_nobeta_noblur lists all three arms and what is shared.
+# The recipe is INHERITED from exp1_v7d2_v8c2_safe; only the input
+# reconstruction differs.
+#
+# DATA
+#   pvc_recon_beta_0_05_noblur_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints
+#   ("20iterstd" is the family name; the archives are
+#   spectro-nn8-osempquad10iter0_05beta-noblur: metadata algo osem-pquad,
+#   n_iter 10, beta 0.05, blur_type BLUR_NONE). The same patients in the same
+#   splits as the nobeta_noblur arm (143 / 35 / 29; val and test are v2's).
+#   The main arm's recon is pquad with 20 iterations AND the MELP PSF, so
+#   this arm against the main one changes the PSF model and the iteration
+#   count together; against nobeta_noblur only the penalty (and the pquad
+#   prior's effect on convergence) differs.
+defaults:
+  - exp1_v7d2_v8c2_safe
+  - _self_
+
+data:
+  training_data: pvc_recon_beta_0_05_noblur_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints
+  output_dir: ${auto_data:output_dir}/exp1-v7d2-v8c2-safe-beta005-noblur

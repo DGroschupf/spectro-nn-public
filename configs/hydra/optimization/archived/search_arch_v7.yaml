@@ -1,0 +1,394 @@
+# UNet architecture search — v7. STAGE 1 of a two-stage split.
+#
+# v7b (2026-09-03): RESTART of v7 under a new study_name, after v7 ran 26
+# trials / 8 completions on two B200 workers. Three changes, each explained
+# where it sits: min_resource 25 -> 50, batch_size_choices drops 8, and the
+# model_num_filters ceiling 256 -> 128. Not warm-started from v7: the batch
+# distribution changed, and TPE cannot mix observations drawn from different
+# supports (the same defect that got model_num_filters_wide removed, below).
+# The v7 journal stays at outputs/exp1-search-arch-v7/optuna/ for reference.
+#
+# Stage 1 (this file)      : search architecture, loss FIXED.
+# Stage 2 (search_loss_v8) : search loss, architecture FIXED to stage 1's winner.
+#
+# WHY SPLIT AT ALL
+# v6 carries 12 dimensions. v5 ran 84 trials and produced 11 COMPLETE ones —
+# TPE cannot build a useful surrogate over 12 dimensions on that. Splitting
+# gives stage 1 four dimensions and stage 2 twelve, each against the full
+# budget, instead of one underdetermined joint search.
+#
+# WHICH LOSS THIS STAGE TRAINS WITH — the important decision here.
+# The loss is pinned to study spectro-exp1-l1-search-v4 trial #6 (the weights in
+# experiment/hyper_l1_v4_best_unet_smi_map_body_masked.yaml), identical for every
+# trial. Rationale, and the alternatives rejected:
+#
+#   * Plain L1 was considered and rejected. It is not a neutral choice, it is a
+#     degenerate corner of the loss family: it zeroes dice, false_hotspot,
+#     gaussblurred_gradient and boundary_rmse, all of which materially shape the
+#     prediction. Worse, v5's journal measured plain organ L1 running AGAINST
+#     this study's objective (rho -0.39 / -0.58 / -0.51 at the three rungs) —
+#     L1 is minimised by regressing toward the local mean, which undershoots
+#     activity and drives RC away from 1. Ranking architectures under it would
+#     answer "which arch, trained toward mean-reversion, still lands nearest
+#     RC=1", which is not the question.
+#   * The v4-best weights are a real, validated point in the loss family that
+#     will actually be deployed. Supporting evidence that they are a sane fixed
+#     reference rather than just "the best numbers we have": v4's search drove
+#     weight_l1_lesion to 0.0049 and weight_l1_kidney to 0.0899 — near zero —
+#     independently rediscovering the same "organ L1 fights RC" effect that v6's
+#     header derived from v5's journal.
+#   * L2 weights stay at 0 here even though PVCLoss now supports them. They are
+#     untuned; adding a hand-guessed constant to the config whose whole job is
+#     to be a stable reference would defeat the point. Stage 2 tunes them.
+#
+# !! The pin above only became real with the fix in
+# !! OptimizationSearchSpaceConfig: pvc_weight / dice_weight used to carry a
+# !! live 0.1..2.0 default, so a study omitting them (this one) had them
+# !! SAMPLED every trial regardless. Stage 1 as originally written therefore
+# !! varied the PVC:Dice ratio by a factor of 400 across trials while claiming
+# !! the architecture was the only thing moving. They are opt-in now; leaving
+# !! them out of search_space below is what actually pins them.
+#
+# !! Patch size and batch size ARE searched as of this revision — see the
+# !! patch/batch block in search_space. Earlier versions pinned both; the
+# !! cohort's shape statistics and the memory guard removed the reasons.
+#
+# KNOWN RESIDUAL BIAS (stated, not designed away)
+# Weights tuned at 128x5 mildly favour architectures near 128x5. The direction
+# is benign: it suppresses surprising winners rather than manufacturing them, so
+# an arch that wins from elsewhere in the space has beaten a prior pushing the
+# other way — which is exactly what v5's 96x4 winner already did. Confirm by
+# re-running stage 1's top 2-3 architectures under stage 2's re-tuned loss.
+enabled: true
+study_name: spectro-exp1-arch-search-v7b
+n_trials: 1000
+timeout_seconds: 597600
+sampler: tpe
+pruner: hyperband
+storage: journal://${data.output_dir}/optuna/study.journal
+load_if_exists: true
+# Rungs at 50 / 150 epochs (two rungs instead of v5/v6/v7's 25 / 75 / 225).
+# v7's rung 0 was noise-dominated: trials #5 and #11 sampled the same
+# architecture, patch and batch (64x5, 192, 8) and reported 2.99 vs 2.30 on the
+# prune metric at epoch 25 — a 0.7 gap, while the eight 300-epoch completions
+# spanned only 0.36 in the objective (1.21 .. 1.57). Hyperband was culling on a
+# ruler coarser than the differences it had to resolve. Both rungs still land
+# on a validation epoch (evaluation.validate_every_n_epochs: 5).
+min_resource: 50
+max_resource: 300
+reduction_factor: 3
+multi_objective: false
+
+# Load-bearing here: with the loss fixed, the only thing separating trials IS
+# the architecture, so the prune signal must rank on the study's objective
+# axis rather than on a loss proxy that runs against it. "objective" scores
+# every term of objective_weights per validation pass with the function the
+# optimizer uses for the final value (core.metrics.objective). v7/v7b ran
+# under "recovery", a sub-sum that omitted contrast recovery, false hotspots
+# and leakage; on search-loss-v8 those decided about half of the ranking.
+prune_metric: objective
+
+# SLOW-STEP GUARD — the wall-clock companion to the memory guard below.
+#
+# The guard prices BYTES. It cannot see a corner that fits comfortably in VRAM
+# yet whose backward pass is pathologically slow on this CUDA/cuDNN build.
+# Measured on a B200 / torch 2.11.0+cu130 with scripts/probe_bwd_one.py:
+#
+#   224 filters, patch 160, batch 2 ->   0.79 s  full training step
+#   160 filters, patch 192, batch 2 -> 164.00 s  forward+backward alone
+#
+# The second corner is the SMALLER arithmetic load (0.88x the conv FLOPs) and
+# uses 80 GB of the 159.1 GB budget, so nothing here or in the search space
+# refuses it. It turns a 1.6 min epoch into 2.8 h — job 4211888 task 0 spent
+# 65 min without finishing epoch 1, at 100% GPU utilisation. Neither
+# cudnn.benchmark, nor channels_last_3d, nor the activation changes it; all
+# three were measured and two made it worse.
+#
+# Consequence if left unguarded: such a trial never reaches a Hyperband rung
+# inside timeout_seconds, so the study ranks architectures by which side of a
+# cuDNN cliff they landed on rather than by merit.
+#
+# 30 s is ~38x the healthy step measured above — wide enough that a genuinely
+# large-but-working corner is never refused, narrow enough that the 164 s
+# pathology dies after two steps instead of after 2.8 h. The overshoot is
+# published as an Optuna CONSTRAINT (optimizer.trial_constraints), so TPE
+# learns the region is unrunnable without ever scoring it.
+max_step_seconds: 30.0
+
+# Not used while prune_metric is set (kept for the fallback path only).
+# Unchanged from v5/v6 so a fallback signal stays comparable across studies.
+prune_reference_loss:
+  pvc_weight: 1.0
+  dice_weight: 0.0
+  pvc:
+    weight_l1_body: 1.0
+    weight_l1_other: 0.25
+    weight_l1_kidney: 0.5
+    weight_l1_lesion: 0.5
+    weight_false_hotspot: 1.0
+    weight_boundary_rmse: 0.0
+    weight_gaussblurred_gradient: 0.3
+
+# Identical to search_loss_v8b — the same objective across both stages is
+# what makes stage 1's winner meaningful as stage 2's input. The v7/v7b runs
+# were scored under the previous block (crc 0.5 each, global_nmae 0.01, no
+# per-lesion term, false_positive with the kidneys inside its mask); a re-run
+# of this preset is therefore NOT comparable with those values — see
+# search_loss_v8b.yaml for what each of the three changes fixes:
+#   lesion_each_rc  — every lesion label scored on its own, size-weighted
+#                     (schema defaults: exponent 1/3, floor 1 ml, >= 8 voxels);
+#   false_positive  — overshoot outside kidneys AND lesions (label 0 only);
+#   crc, global_nmae — dropped (restate region RC / never measured).
+# Earlier notes on why per-patient deviations, why the evaluation metric and
+# not the loss component, and why crc replaced cnr_match, live in v8's block.
+#   *_rc_voxel, lesion_rc_hotcore — 0 since search_loss_v8c: the per-voxel
+#                     ratio is a mean of ratios dominated by the coldest kidney
+#                     voxels (cohort mean ~1.9 at region RC ~1.0), and on this
+#                     cohort the lesion hot-core/voxel variants equal lesion_rc
+#                     to eight digits (one activity value per case).
+objective_weights:
+  kidney_rc: 1.0
+  lesion_rc: 1.0
+  kidney_rc_hotcore: 0.5
+  lesion_rc_hotcore: 0.0
+  kidney_rc_voxel: 0.0
+  lesion_rc_voxel: 0.0
+  body_rc: 0.5
+  body_rc_voxel: 0.0
+  lesion_each_rc: 1.5
+  kidney_crc: 0.0
+  lesion_crc: 0.0
+  body_nmae: 2.0
+  global_nmae: 0.0
+  background: 0.5
+  false_positive: 1.0
+
+# MEMORY GUARD — the reason the ranges below can be wide.
+#
+# Each trial's peak allocation is arithmetic, not a mystery: the closed form in
+# spectro_nn.core.memory_model reproduces every calibration probe at blocks 2-5
+# to 1e-4 GB. So after sampling, and before anything is built, the guard prices
+# the trial's exact (filters, blocks, patch, batch, crop geometry). Over budget
+# and the trial is skipped in microseconds — no model, no dataloader.
+#
+# The overshoot is published as an Optuna CONSTRAINT, not as a bad objective
+# value. TPE puts constraint-violating trials in a separate bucket ranked by
+# overshoot, never mixing them into the model of the objective. An architecture
+# that cannot be built has no score; handing it a fictitious one would teach the
+# search a shape the objective does not have.
+#
+# What that buys, and why it beats shrinking the ranges:
+#   * every axis stays an axis. model_num_filters is still a searched integer,
+#     so the finished study still answers "does the network profit from width
+#     or from depth" and Optuna's parameter importances still mean something.
+#   * Hyperband is untouched. An infeasible trial never reaches training, so it
+#     never occupies a rung; pruning still measures only real, running trials.
+#   * the dominance clamp (_memory_safe_filters_high) stands down while this is
+#     on. That clamp narrowed the filters bound from recorded OOMs, changing the
+#     parameter's support between trials — the exact defect that got
+#     model_num_filters_wide removed. The guard needs no such trick.
+#
+# Skipped trials still consume a slot from n_trials, which costs nothing here:
+# they end in microseconds and this study is bounded by timeout_seconds, not by
+# trial count.
+#
+# Coefficients: logs/probe_b200_4211490.csv, printed by
+# scripts/probe_local_memory.py --mode model. THEY ARE B200-SPECIFIC — refit
+# before moving this study to another GPU. blocks=6 is absent on purpose: the
+# probe measured it at a 9.9% residual and excluded it, and the guard never
+# blocks a depth it holds no fit for rather than judging one on a number known
+# to be wrong.
+memory_guard:
+  enabled: true
+  # 90% of the measured 176.82 GB ceiling. The probe measures the training step
+  # ALONE; a real trial also holds the composite loss's intermediates and, at
+  # prune time, full-volume inference.
+  budget_gb: 159.1
+  levels:
+    2: { param_coef: 7.3989e-06, act_coef: 3.2654e-08, act_base: 7.4659e-09 }
+    3: { param_coef: 3.0564e-05, act_coef: 3.3542e-08, act_base: 7.4762e-09 }
+    4: { param_coef: 1.2321e-04, act_coef: 3.3763e-08, act_base: 7.4966e-09 }
+    5: { param_coef: 4.9370e-04, act_coef: 3.3820e-08, act_base: 7.4638e-09 }
+
+search_space:
+  # --- Architecture (2 dims, coupled) ---
+  #
+  # PROBE-CONFIRMED against logs/probe_b200_4211490.csv — the model-mode re-run
+  # the previous revision of this comment asked for (25 calibration probes + 8
+  # frontier probes on a B200, autocast bf16). Peak training allocation on this
+  # network is a closed form,
+  #   peak = p_L * f^2 + batch * patch^3 * (a1_L * f + a0)
+  # (spectro_nn.core.memory_model), which reproduces every calibration point at
+  # blocks 2-5 to 1e-4 GB. At this stage's operating point (patch 192, batch 4):
+  #
+  #        filters      64      96     128     160     192
+  #   blocks=2 GB     59.4    89.0   118.7   148.3   178.0
+  #   blocks=5 GB     63.5    96.7   130.9   166.0   202.2
+  #
+  # The bisection closed the usable ceiling from a 13 GB band to 1.2 GB:
+  # 176.82 GB fits, 177.99 GB OOMs. The largest fit is also the extrapolation
+  # check the verify phase itself failed to produce (its one verification point,
+  # 2L 256p 224f 2n, OOMed): 5L 224p 112f 4n sits far outside depth 5's
+  # calibration box — patch 192, <= 128 filters, batch <= 2 — and measured
+  # 176.819 GB against a predicted 176.816.
+  #
+  # 128 filters holds at every depth in range, worst corner 128x5 at 130.9 GB,
+  # 74% of the measured ceiling. 160 is still deliberately NOT added, but the
+  # reason has changed: 166.0 GB at blocks=5 is no longer unmeasured territory,
+  # it now sits below the proven fit — it just spends the whole safety margin.
+  # The probe measures the training step ALONE; a real trial additionally holds
+  # the composite loss's intermediates (gauss-blurred gradient, boundary RMSE,
+  # dice) and, at prune time, full-volume inference. Bounds are therefore taken
+  # at 90% of the ceiling, 159.1 GB, which 160x5 exceeds. 160 at blocks 2-4
+  # (156.3 GB) would clear it, but Optuna samples the Cartesian product, so a
+  # bound holding at only some depths hands the sampler corners that OOM.
+  #
+  # Two things in the probe's emitted snippet are deliberately not adopted:
+  # min 32 filters (that end is a capacity decision, not a memory one — v5's
+  # winner sits at 96x4), and any use of blocks=6, which the probe measured and
+  # the fit EXCLUDED at a 9.9% residual: its params term jumps 10x per filter^2
+  # and the closed form stops reproducing it (predicted 179.2 GB for
+  # 6L 256p 96f 2n, measured 127.4). Harmless while max is 5 — but do not extend
+  # the depth range on this CSV; probe 6 with --mode grid first.
+  # WIDENED, and safe because the memory guard below refuses what does not
+  # fit. The old ceiling of 128 was the joint bound: the value that still fits
+  # at blocks=5, imposed on blocks 2-4 as well, even though 160 clears the
+  # budget there (148.3 / 152.9 / 156.3 GB). Narrowing bounds until the worst
+  # corner fits is what made shallow trials pay for a constraint that only
+  # binds at depth 5. The guard prices each trial's own corner instead, so the
+  # bound here is the largest the fit says is reachable ANYWHERE in the space
+  # rather than everywhere in it.
+  model_num_blocks:
+    min: 2
+    max: 5
+    step: 1
+  model_num_filters:
+    min: 64
+    # Ceiling 256 -> 128 for v7b. In v7 no completion at >= 128 filters scored
+    # under 1.477 (#1 at 128x5; 224f and 256f finished at 1.51 .. 1.57), the top
+    # four all sit at 64 .. 96 filters, and 4 of the 5 guard-skips were 160 ..
+    # 256f corners. TPE had settled on 64 .. 96f x 4 .. 5b by trial ~18; the wide
+    # end was buying skipped trials, not information. The feasibility table
+    # below is v7's and still describes the fit; 128 is now its right edge.
+    max: 128
+    step: 32
+  # --- model_num_filters_wide: REMOVED (was 64..256 at blocks <= 2) ---
+  # Two independent reasons, either sufficient:
+  #
+  #   * It shares the parameter NAME model_num_filters with the normal range,
+  #     so the Optuna distribution for that name changed between trials
+  #     depending on the sampled depth (64..256 at depth 2, 64..128 deeper).
+  #     TPE fits its Parzen estimator against the CURRENT trial's bounds, so
+  #     observations from wide trials get clipped into the narrow range — the
+  #     surrogate is fit on a value space that never existed. A conditional
+  #     range needs its own parameter name to be sampled honestly.
+  #   * The wide/shallow corner is where the old memory-frontier proxy was most
+  #     wrong. filters * 2**blocks scores 256x2 at 1024 and 96x4 at 1536, i.e.
+  #     it calls the wide/shallow point CHEAPER, when at patch 192 its level-0
+  #     activations (256 * 192**3 * batch) are the largest tensor in the study.
+  #     One OOM there used to clamp every deeper architecture to 64 filters for
+  #     the rest of the run, deleting the 96x4 region v5's winner lives in.
+  #     The clamp is dominance-based now and no longer collapses that way, but
+  #     the corner still buys little: at depth 2 the receptive field is far too
+  #     small for the long-range context a PVC task needs, so width there is
+  #     paying VRAM for the wrong capacity. Run it as a standalone ablation if
+  #     it is genuinely interesting.
+
+  # --- Activation (1 dim) ---
+  # In the architecture stage rather than as a standalone ablation because
+  # dead-unit dynamic-range loss accumulates with depth, so this genuinely
+  # couples to model_num_blocks. GELU is absent by design: it has no inplace
+  # form, so sampling it would raise activation memory relative to the other
+  # choices and move the OOM frontier the ranges above are built from.
+  model_activation_choices:
+    - relu
+    - leaky_relu
+    - silu
+
+  # --- Learning rate (1 dim) ---
+  # Searched as a NUISANCE parameter, not because its value is the question.
+  # Optimal LR scales inversely with width and depth; the pinned v4-best value
+  # (1.308e-5) was tuned at 128x5, so holding it fixed would evaluate every
+  # smaller architecture at the wrong LR and rig the comparison. Range is
+  # widened above v6's 1e-5..5e-5 specifically to give the small end of the
+  # architecture space the higher LR it wants. Stage 2 reuses these exact
+  # bounds — see the note there; a narrower stage-2 range would evaluate this
+  # stage's winner at a learning rate this stage never offered it.
+  learning_rate:
+    min: 0.000005 # 5e-6
+    max: 0.0002 # 2e-4
+    log: true
+
+  # --- Deliberately NOT searched ---
+  # pvc_weight / dice_weight: omitted ON PURPOSE, and the omission is now what
+  #   pins them (see the header). Do not add them back to this stage.
+  # Loss sub-weights: pinned, see the header. That is the stage split.
+  # model_use_batchnorm_choices: wired and available, left off. BatchNorm on 3D
+  #   patches at batch_size 4 has unstable running stats, the prior strongly
+  #   favours the current InstanceNorm, and a binary dim splits TPE's surrogate
+  #   for a near-certain answer.
+  # lr_scheduler_pct_start: schedule shape, not architecture. LR earns its dim
+  #   on the nuisance-parameter argument above; pct_start does not clear that bar.
+  # cropping strategy: a data-sampling policy, not an architecture axis — it
+  #   changes which anatomy the network sees at all. Run it as its own ablation.
+  #
+  # --- Patch size and batch size (2 dims) -----------------------------------
+  #
+  # SEARCHED, and only because the memory guard makes it honest. Both were held
+  # out of every earlier version of this stage for a good reason — they change
+  # what the network is trained on, not just how big it is — but that argument
+  # was about CONFOUNDING a fixed comparison, and it does not survive contact
+  # with this cohort:
+  #
+  #   * scripts/dataset_shape_stats.py over all 177 patients: the in-plane
+  #     matrix is a constant 204x204, only z varies (177..383, median 207).
+  #   * At the cubic 192 this stage used to pin, the crop has 12 voxels of
+  #     in-plane freedom. Two crops of the same patient overlap by >= 94%, so
+  #     `foreground_prob` has nowhere to aim and the crop contributes almost no
+  #     augmentation. 15.3% of patients are also shorter than 192 in z and get
+  #     zero-padded.
+  #   * And it is the tightest capacity corner in the space: at patch 192 the
+  #     joint filter bound is 128, at patch 128 it is 256.
+  #
+  # So 192 was never a neutral default — it is the corner with the most padding,
+  # the least augmentation, and the least capacity. Pinning it would have ranked
+  # every architecture under those three handicaps at once. The question it hides
+  # is the one worth asking: is CONTEXT (a large patch) worth more than CAPACITY
+  # (a wider or deeper net) at the same VRAM?
+  #
+  # 224 and up are absent because the data has no room for them: 224 exceeds the
+  # in-plane extent of 100% of patients, so it buys zero-padding, not anatomy.
+  # The range therefore runs DOWNWARD from the old pin.
+  #
+  # Feasibility across the resulting product (guard-priced, blocks 2..5 x
+  # filters 64..256): 197 of 252 cells fit, i.e. 78%. Joint filter bound per
+  # corner:
+  #
+  #        patch     b2     b4     b8
+  #           64    256    256    256
+  #          128    256    256    224
+  #          160    256    224    128
+  #          192    256    128     64
+  #
+  # The cells that do not fit are refused by the guard in microseconds and land
+  # in TPE's infeasible bucket — they cost a trial slot and nothing else.
+  #
+  # 64 is the aggressive-augmentation end: it covers 3% of a median volume, so
+  # the crop finally moves (143 voxels of freedom per axis) and foreground_prob
+  # does real work. Its floor is set by depth, not memory — at blocks=5 the
+  # bottleneck is 2^3, and one halving further would leave a single voxel, which
+  # InstanceNorm rejects outright. Verified for every depth in range.
+  patch_size_choices: [64, 128, 160, 192]
+  # 8 dropped for v7b. It produced 4 of v7's 5 guard-skips (19% of all
+  # trials), and even under the 128-filter ceiling it still skips at patch 192
+  # above 64 filters (table above, b8 column). Its two completions were #5
+  # (1.26 — v7's runner-up, at 64x5 / patch 192) and #3 (1.55); #5 is the one
+  # data point the drop gives up, and it is the same point whose rung-0 twin
+  # (#11) motivated the min_resource change. With [2, 4] and filters <= 128
+  # every cell of the product is guard-feasible, so a sampled trial trains.
+  batch_size_choices: [2, 4]
+  # search_patch_size auto-derives depth-valid patches from model_num_blocks.
+  # Left off: the explicit list above wins over it anyway, and auto-derivation
+  # would emit every multiple of 32 from min_patch_size (64) upward, most of
+  # which is either too small to be useful or past the in-plane extent.
+  search_patch_size: false

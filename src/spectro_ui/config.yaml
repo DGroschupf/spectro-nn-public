@@ -1,0 +1,20 @@
+# spectro-nn Streamlit frontend — default settings.
+# Edit these defaults here; the sidebar (Paths & remote) still overrides them
+# per session. Point $SPECTRO_NN_FRONTEND_CONFIG at another file to relocate.
+
+remote:
+  host: cluster-login                                          # ssh host (db + outputs)
+  working_dir: /scratch/user/spectro-nn  # base dir on the cluster
+  inference_host: nuk-workstation                                    # ssh host for remote inference / eval
+  # db_path and outputs_base default to <working_dir>/.spectro/db.sqlite3 and
+  # <working_dir>/outputs. Uncomment to override explicitly:
+  # db_path: /scratch/user/spectro-nn/.spectro/db.sqlite3
+  # outputs_base: /scratch/user/spectro-nn/outputs
+
+local:
+  # Default local outputs dir (the /data host). On machines without the /data
+  # mount the app auto-falls back to ~/.spectro-nn/outputs.
+  outputs_dir: /data/study/spectro-nn/outputs
+  # Per-patient staging area for the batch dosimetry run (Run page →
+  # "Patient dosimetry"): <dir>/<patient>/input holds one NPZ per timepoint.
+  data_inference_dir: /data/study/spectro-nn/data_inference

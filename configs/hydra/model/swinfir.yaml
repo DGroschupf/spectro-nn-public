@@ -1,0 +1,16 @@
+# SwinFIR architecture group: SwinIR with a spatial-frequency block (residual
+# conv + FFT branch) closing every residual Swin Transformer block.
+#
+# Values are the volumetric SwinFIR of Grigas & Maskeliunas (Neuroinformatics
+# 2026, Table 5): 3 RSTBs x 4 transformer layers, 4 heads, a 4x4x4 window and a
+# global input-to-output residual. 1.44 M parameters at 64 filters.
+name: swinfir
+in_channels: 2
+out_channels: 1
+swinfir:
+  num_filters: 64
+  num_layers: 3
+  num_blocks: 4
+  num_heads: 4
+  window_size: 4
+  global_residual: true

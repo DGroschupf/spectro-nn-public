@@ -1,0 +1,106 @@
+# Weight-decay search — v9. One dimension, nothing else moving.
+#
+# WHY THIS EXISTS
+# Every study up to v8b ran with weight_decay = 0. Not "tuned to zero": the
+# field did not exist, so `torch.optim.Adam(params, lr=...)` took the library
+# default and no trial ever varied it. This is the first study to put explicit
+# regularisation on an axis.
+#
+# WHY ONE AXIS AND NOT A FOURTEENTH DIMENSION ON v8b
+# The v8b read-out found the loss landscape flat: 9 of 10 finished trials
+# within 0.05 of each other. Folding a brand-new dimension into a flat
+# thirteen-dimensional study makes its effect unrecoverable — TPE cannot
+# attribute a 0.02 move to lambda when twelve other axes are moving by more.
+# Here the architecture AND the full loss balance are pinned (to v4 trial #96,
+# the best fully determined configuration in the repo — see the experiment
+# preset for why that one and when to re-pin), so the only thing that varies
+# is the regulariser. A flat result is then a real answer ("decay does not
+# help this model"), not a shrug.
+#
+# WHAT THE RANGE IS BASED ON — AND WHAT IT IS NOT
+# It is NOT the grokking literature's numbers. Kataria (2026, arXiv:2609.10657)
+# sweeps lambda in {0.1, 0.3, 1.0, 3.0} and reports a boundary at
+# lambda >= 1.0. Read the per-width heatmaps rather than the abstract and it
+# is a band, not a floor: at lambda = 3.0 the grok rate falls to 62/62/12/0%
+# across learning rates for H=128, and to 0% at the highest learning rate for
+# all three widths. Those magnitudes belong to two-hidden-layer MLPs fitting
+# 12,769 modular-arithmetic pairs to a discrete 0/1 accuracy, where the
+# memorising solution is a stable fixed point that decay has to destabilise.
+# Dense voxel regression over 3D volumes has no memorising fixed point to
+# destabilise and no exactly-representable target; lambda = 1.0 here would
+# underfit, not grok. The range below is the ordinary deep-learning span,
+# log-scaled, and deliberately reaches down to 1e-6 so the study can answer
+# "effectively none" without being forced off zero.
+#
+# READING THE RESULT
+# train/weight_norm is logged every epoch alongside train_val_gap/loss_total.
+# Falling norm with a flat gap is the compression the grokking literature
+# describes. Falling norm that drags the training loss with it is underfitting.
+# Those are different outcomes and the two curves together tell them apart —
+# which is why fast_validation stays ON in this study, unlike v8b.
+enabled: true
+study_name: spectro-exp1-wd-search-v9
+n_trials: 120
+timeout_seconds: 597600
+sampler: tpe
+pruner: asha
+storage: journal://${data.output_dir}/optuna/study.journal
+load_if_exists: true
+# Same single rung as v8b: rho +0.75 between the epoch-180 value and the
+# steady state, where the epoch-60 rung had the wrong sign.
+min_resource: 180
+max_resource: 300
+reduction_factor: 3
+multi_objective: false
+prune_metric: objective
+prune_reference_loss:
+  pvc_weight: 1.0
+  dice_weight: 0.0
+  pvc:
+    weight_l1_body: 1.0
+    weight_l1_other: 0.25
+    weight_l1_kidney: 0.5
+    weight_l1_lesion: 0.5
+    weight_false_hotspot: 1.0
+    weight_boundary_rmse: 0.0
+    weight_gaussblurred_gradient: 0.3
+# Identical to v8b. The objective must not change in the same study that adds
+# a dimension, or the two effects cannot be separated afterwards.
+objective_weights:
+  kidney_rc: 1.0
+  lesion_rc: 1.0
+  kidney_rc_hotcore: 0.5
+  lesion_rc_hotcore: 0.5
+  kidney_rc_voxel: 0.5
+  lesion_rc_voxel: 0.5
+  body_rc: 0.5
+  body_rc_voxel: 0.5
+  lesion_each_rc: 1.5
+  kidney_crc: 0.0
+  lesion_crc: 0.0
+  body_nmae: 2.0
+  global_nmae: 0.0
+  background: 0.5
+  false_positive: 1.0
+search_space:
+  # THE dimension under test.
+  weight_decay:
+    min: 0.000001 # 1e-6 — low enough to mean "effectively unregularised"
+    max: 0.1 # 1e-1 — above this a dense-regression 3D net underfits
+    log: true
+  # AdamW only. Adam's coupled L2 divides the penalty by the second-moment
+  # estimate, so the same lambda means a different thing per parameter and
+  # the axis stops being one axis. core.optimizers warns if you pair them.
+  optimizer_type_choices: [adamw]
+  # Kept open because decay and step size interact — Kataria reports
+  # log(eta) x log(lambda) as one of four significant interaction terms, and
+  # a pinned learning rate would confound "decay does not help" with "decay
+  # does not help AT THIS ETA". Same bounds as v8b, not widened.
+  learning_rate:
+    min: 0.000005 # 5e-6
+    max: 0.0002 # 2e-4
+    log: true
+  # Architecture and every loss weight are PINNED in the experiment preset,
+  # not searched. They stay out of this file entirely — a null range leaves
+  # the composed value alone, which is what keeps this a one-axis study.
+  search_patch_size: false

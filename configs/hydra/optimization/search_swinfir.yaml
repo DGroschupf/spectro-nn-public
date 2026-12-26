@@ -1,0 +1,128 @@
+# SwinFIR search — architecture, the two 3D-PET loss terms, and weight decay.
+#
+# Model and recipe follow Grigas & Maskeliunas, "Metabolically Faithful 3D PET
+# Restoration via Volumetric Swin Transformers" (Neuroinformatics 24:39, 2026):
+# 3D SwinFIR with a global residual, a 4x4x4 attention window, 64^3 patches,
+# AdamW with a cosine schedule. See the experiment preset for the pins.
+#
+# WHAT IS SEARCHED, AND WHY EACH RANGE
+#
+#   architecture   filters x RSTB count x layers per RSTB x heads. The paper's
+#                  Table 5 point (64 / 3 / 4 / 4) is inside every range.
+#                  window_size is NOT searched: it stays at 4 (64 tokens per
+#                  window, 8x cheaper than SwinIR's 8^3). The spatial-frequency
+#                  block's FFT branch carries the global context, so a wider
+#                  window buys little and costs memory the depth axis needs.
+#
+#   metabolic      (1 - r) + |bias| / sd + |log sd ratio| over body voxels.
+#   fidelity       On phantom 64^3 patches with the reconstruction as the
+#                  prediction it is ~15x the body L1, so 1e-3..1 (log) spans
+#                  "effectively off" (1.5% of L1) to dominant (15x L1).
+#
+#   focal          Focus-weighted squared spectrum distance. Parseval puts it
+#   frequency      at ~0.01..0.03x the body L1 on the same patches, so
+#                  0.1..100 (log) spans off (0.2% of L1) to dominant (3x L1).
+#                  The paper summed both terms at unit weight without tuning;
+#                  at unit weight here the FFT term would be invisible.
+#
+#   weight decay   AdamW, 1e-6..1e-1 (log) — the search_wd_v9 range, for the
+#                  reasons given there. Decay and step size interact, so the
+#                  learning rate stays open alongside it.
+#
+# CAVEAT: nine dimensions in one study. search_wd_v9 exists precisely because
+# a new axis folded into a many-dimensional study is hard to attribute. Read
+# this study for the best configuration, and read per-parameter effects
+# (optuna importances, rank correlations) with that in mind.
+enabled: true
+study_name: spectro-exp1-swinfir-search
+n_trials: 200
+timeout_seconds: 597600
+sampler: tpe
+# One rung at 90 of 150 epochs — the same 60% point as v8b's 180-of-300 rung,
+# the only rung that study found to agree in sign with the steady state
+# (rank rho +0.75). Not yet validated for SwinFIR: check the rung-vs-final
+# correlation once ~15 trials finish, as the v8 read-out did.
+pruner: asha
+storage: journal://${data.output_dir}/optuna/study.journal
+load_if_exists: true
+min_resource: 90
+max_resource: 150
+reduction_factor: 3
+multi_objective: false
+prune_metric: objective
+
+# Fallback prune path only (prune_metric above takes precedence). Same as
+# v8b / v9.
+prune_reference_loss:
+  pvc_weight: 1.0
+  dice_weight: 0.0
+  pvc:
+    weight_l1_body: 1.0
+    weight_l1_other: 0.25
+    weight_l1_kidney: 0.5
+    weight_l1_lesion: 0.5
+    weight_false_hotspot: 1.0
+    weight_boundary_rmse: 0.0
+    weight_gaussblurred_gradient: 0.3
+
+# v8b's objective, unchanged, so a SwinFIR score reads on the same axis as the
+# v8b UNet loss search and the v9 weight-decay search.
+objective_weights:
+  kidney_rc: 1.0
+  lesion_rc: 1.0
+  kidney_rc_hotcore: 0.5
+  lesion_rc_hotcore: 0.5
+  kidney_rc_voxel: 0.5
+  lesion_rc_voxel: 0.5
+  body_rc: 0.5
+  body_rc_voxel: 0.5
+  lesion_each_rc: 1.5
+  kidney_crc: 0.0
+  lesion_crc: 0.0
+  body_nmae: 2.0
+  global_nmae: 0.0
+  background: 0.5
+  false_positive: 1.0
+
+search_space:
+  # Peak LR under warmup_cosine (no max_lr_factor multiplier, unlike
+  # one_cycle). Centred on the paper's 2e-4.
+  learning_rate:
+    min: 0.00005 # 5e-5
+    max: 0.001 # 1e-3
+    log: true
+  weight_decay:
+    min: 0.000001 # 1e-6
+    max: 0.1 # 1e-1
+    log: true
+  # AdamW only: Adam's coupled L2 divides the penalty by the second-moment
+  # estimate, so the same lambda means a different thing per parameter.
+  optimizer_type_choices: [adamw]
+  pvc_metabolic_fidelity_weight:
+    min: 0.001
+    max: 1.0
+    log: true
+  pvc_focal_frequency_weight:
+    min: 0.1
+    max: 100.0
+    log: true
+  # embed_dim must divide by the head count: 32/8, 64/8 and 96/8 all do.
+  model_num_filters:
+    min: 32
+    max: 96
+    step: 32
+  model_num_layers:
+    min: 2
+    max: 4
+    step: 1
+  model_num_blocks:
+    min: 2
+    max: 6
+    step: 2
+  model_num_heads:
+    min: 4
+    max: 8
+    step: 4
+  # 64^3 fixed by the experiment preset. The auto patch search derives its
+  # grid from the UNet's 2**depth divisibility, which means nothing here.
+  search_patch_size: false

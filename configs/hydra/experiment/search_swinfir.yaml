@@ -1,0 +1,104 @@
+# @package _global_
+# SwinFIR search — the 3D-PET SwinFIR recipe on this cohort.
+# Use with: spectro optimize +experiment=search_swinfir
+#
+# Source: Grigas & Maskeliunas, "Metabolically Faithful 3D PET Restoration via
+# Volumetric Swin Transformers" (Neuroinformatics 24:39, 2026). What is taken
+# from it, and what is not:
+#
+#   TAKEN     3D SwinFIR (spatial-frequency blocks, global residual, 4^3
+#             window), 64^3 patches at batch 4, AdamW + cosine with warmup,
+#             the metabolic-fidelity and focal-frequency loss terms.
+#   NOT       LPIPS and VGG Gram-texture terms: ImageNet RGB priors applied
+#             slice-wise to SPECT, three extra VGG passes per step, and the
+#             paper's own SUVR check (Table 9) shows they are not what keeps
+#             quantification faithful. Their stochastic degradation
+#             augmentation: it synthesises the input by blurring the target,
+#             and our input is a real OSEM reconstruction of an MC-simulated
+#             acquisition — there is no forward model to randomise.
+#
+# THE LOSS BALANCE IS PINNED to v4 trial #96 (as search_wd_v9 pins it) and
+# the two new terms are searched ON TOP of it, so a winner answers "does
+# adding them help this balance", not "what balance is best with them". When
+# v8b's winner is final, re-pin.
+defaults:
+  - override /model: swinfir
+  - override /losses: l1
+  - override /optimization: search_swinfir
+  - override /cropping: smart
+
+data:
+  # Same subfolder under every machine's training_data_root (rsynced nuk -> core).
+  training_data: pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2
+  output_dir: ${auto_data:output_dir}/exp1-search-swinfir
+  volumes:
+    target: smi_map
+    passthrough:
+      - smi_map
+
+# Architecture defaults come from model/swinfir.yaml (the paper's Table 5
+# network); filters, RSTB count, layers per RSTB and heads are searched.
+model:
+  swinfir:
+    window_size: 4
+    global_residual: true
+
+input_normalization:
+  clip_to_unit_range: false
+  zero_outside_body: true
+  # The global residual adds the SPECT channel to the output; it is only a
+  # correction when input and target share one scale.
+  share_input_target_scale: true
+
+training:
+  # Paper: 150 epochs of 4,000 fresh 64^3 patches. reference_patch_size below
+  # visits each training patient (192/64)^3 = 27 times per epoch — thousands
+  # of patches, the paper's order — and feeds the same voxels per epoch as a
+  # 192-patch study, so epoch counts compare across the v8b/v9 studies.
+  num_epochs: 150
+  batch_size: 4
+  num_workers: 4
+  patch_size: 64
+  gradient_clip_norm: 0.5
+  optimizer_type: adamw # searched space offers adamw only
+  weight_decay: 0.0 # searched
+  weight_decay_skip_norm_and_bias: true
+  lr_scheduler:
+    scheduler_type: warmup_cosine
+    warmup_epochs: 8
+  # As search_swinir. Inductor failed on the SwinIR3D / SwinFIR3D graph in a
+  # local (CPU) check; not tried on the cluster GPUs, so eager is the safe pin
+  # for a 200-trial study.
+  compile_model: false
+
+cropping:
+  patch_size: [64, 64, 64]
+  reference_patch_size: 192
+
+losses:
+  # PINNED verbatim from v4 trial #96 (see search_wd_v9).
+  pvc_weight: 1.3105066232356553
+  dice_weight: 0.5072802744021242
+  pvc:
+    region_normalized_l1: false
+    weight_l1_body: 1.0
+    weight_l1_kidney: 0.07105910766721499
+    weight_l1_lesion: 0.00030438343797553613
+    weight_l1_other: 0.20366706830660763
+    weight_boundary_rmse: 0.01034245903345624
+    weight_false_hotspot: 0.6698794089771947
+    weight_gaussblurred_gradient: 0.4610935761608186
+    # SEARCHED (optimization/search_swinfir.yaml).
+    weight_metabolic_fidelity: 0.0
+    weight_focal_frequency: 0.0
+    focal_frequency_alpha: 1.0
+
+evaluation:
+  validate_every_n_epochs: 5
+  selection_smoothing_window: 3
+  # On: weight decay is searched, and the train/val gap is what separates
+  # compression from underfitting (see search_wd_v9).
+  fast_validation:
+    enabled: true
+  full_volume_inference: true
+  val_after_training: true

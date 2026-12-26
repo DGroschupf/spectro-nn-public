@@ -1,0 +1,45 @@
+# Any machine that is not one of the known sites (cluster / nuk / mac).
+# data=auto falls back to this when no site path is present, and always when
+# SPECTRO_HOME is set. Everything lives under one workspace directory,
+# $SPECTRO_HOME (default ~/spectro-nn):
+#
+#   $SPECTRO_HOME/training_data/<dataset>/{train,val,test}/*.npz
+#   $SPECTRO_HOME/outputs/
+#   $SPECTRO_HOME/.spectro/db.sqlite3     (experiment catalog)
+#   $SPECTRO_HOME/configs/                 (your own presets, see SPECTRO_CONFIG_DIR)
+#
+# `spectro synth ~/spectro-nn/training_data` writes a synthetic corpus under
+# the default dataset name below, so a fresh install trains with no override.
+training_data_root: ${spectro_home:training_data}
+# Dataset subfolder under training_data_root (override per experiment, e.g.
+# data.training_data=my_dataset).
+training_data: synthetic_pvc
+output_dir: ${spectro_home:outputs/hydra-run}
+# Which on-disk NPZ array / file stem fills which pipeline role. The keys are
+# the ones `spectro synth` writes and the site datasets use; override a single
+# role per experiment with e.g. data.volumes.target=true_act_conc.
+volumes:
+  # Model input channels, in order (must match model.in_channels).
+  input:
+    - recon_act_conc
+    - rho_map
+  target: smi_map
+  seg: segmentation
+  body_mask: segmentation_body
+  # Multi-label lesion map (0=bg, 1/2=left/right kidney, >=3 lesions). Set to
+  # null if the NPZ archives carry no "lesion_maps" array.
+  lesion_map: lesion_maps
+  # Extra arrays loaded raw (eval only) under their own key.
+  passthrough: []
+# Start-of-run dataset check (spectro_nn.application.data_precheck). Fails the
+# run before any artifact is written when the split does not match `volumes`.
+#   mode: off | keys | schema | full   (data.check.mode=off to bypass)
+check:
+  mode: schema
+  max_patients: 8
+  splits: [train, val]
+  require_kidney_labels: true
+  require_non_empty_body_mask: true
+  allow_all_zero_roles: null
+  target_value_range: null
+  fail_on_warning: false

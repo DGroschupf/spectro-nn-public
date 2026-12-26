@@ -1,0 +1,8 @@
+# Pure Dice objective (no PVC/L1 terms). Segmentation-overlap supervision only.
+pvc_weight: 0.0
+dice_weight: 1.0
+pvc:
+  weight_l1_body: 0.0
+  weight_l1_other: 0.0
+  weight_boundary_rmse: 0.0
+  selected_indices: null

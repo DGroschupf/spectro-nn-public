@@ -1,0 +1,77 @@
+# @package _global_
+# UNet safe + ring overshoot — exp1_v7d2_v8c2_safe with the overshoot term averaged over the peri-lesion ring alone.
+# Use with: spectro train exp1_v7d2_v8c2_safe_ringovershoot
+#
+# WHY
+#   safe (the thesis' composite model) corrects the spill-out of the lesions
+#   but not the spill-in into the ring around them. In the lesion-bearing
+#   vertebrae excluding the lesions, which still hold the 12 mm ring, its
+#   marrow TIA exceeds the reference by 331 % (reconstruction 316 %, body-L1
+#   baseline 145 %, coupled test set). Radial profiles at 24 h put the excess
+#   in the first voxel outside the lesion edge.
+#   Thesis hypothesis (Discussion, ring paragraph): the weighting of the voxels
+#   next to a lesion. The recovery terms average over the lesion voxels
+#   (1/|L|), the false-hotspot term over all remaining tissue (1/|O|). On
+#   160^3 val crops that hold a lesion, |O|/|R| has a median of 95 (p10 24,
+#   p90 531) and |R|/|L| of 6.7 (p10 4.9, p90 11.2), R = the ring. With safe's
+#   weights a ring voxel then costs 1.18/|O| against 0.43/|L| for a lesion
+#   voxel, about 1/230. Where the network cannot place the lesion edge
+#   exactly, raising an uncertain edge voxel to the lesion level pays.
+#
+# WHY NOT exp1_v7d2_v8c2_safe_ring AGAIN
+#   That run charged the region-mean |log RC| of the ring (weight 0.02): two-
+#   sided and scale-free. It gave no clear gain in the lesion-bearing marrow,
+#   the lesion-free marrow undershot by 13 % and the body level collapsed at
+#   168 h in 26 of 28 cases, consistent with the term pulling the whole
+#   prediction down where the ring RC is largest. The term here is voxel-wise
+#   and one-sided, so only activity above the target in the ring is charged
+#   and the level below it stays with the body terms.
+#
+# WHAT CHANGES — one thing against safe
+#   * loss: PVCLoss weight_ring_overshoot 2.87,
+#       (1 / |R|) * sum_R ReLU(pred - target),
+#     the false-hotspot term (thesis eq. overshoot-loss) with O narrowed to R,
+#     R = body tissue within three 6-connected steps outside the lesions,
+#     kidneys and lesions excluded (ring_steps 3, the dosimetry's ring).
+#     The weight sets a ring voxel equal to a lesion voxel of the lesion L1
+#     term at the median crop: 0.4308 (weight_l1_lesion) x 6.65 (median
+#     |R|/|L|) = 2.87. The lesion L2 term (0.206) is not matched, so the lesion
+#     side keeps a slightly larger weight at the edge. With the reconstruction
+#     as the prediction on 160^3 val crops around a lesion (median of 8), the
+#     weighted term equals the weighted lesion L1 term (24 h 0.67 vs 0.66,
+#     168 h 0.19 vs 0.14) and is ~36x the weighted false-hotspot term.
+#   Everything else is safe's, INHERITED through the defaults list: network,
+#   crop, optimizer, schedule, the other loss weights, the boundary shell
+#   (seg_and_lesion_map) and the objective. Checkpoint selection does NOT see
+#   the ring, so the run isolates the loss term. The evaluator still reports
+#   lesion_ring.rc.
+#
+# SUCCESS, fixed before the run (test split, against safe)
+#   * ring RC below safe's at every time point, and below the input's;
+#   * per-lesion RC 1-5 ml >= 0.65 (safe 0.74, baseline 0.40) — the ring must
+#     not be bought by giving the lesions back;
+#   * mean |1 - body RC| per time point not above safe's + 0.02, lesion-free
+#     marrow TIA within safe's deviation.
+#   If the ring is corrected and the lesions are kept, the weighting
+#   hypothesis is supported. If the lesions drop, the run shows the trade-off.
+#   One seed.
+#
+# CODE
+#   Needs PVCLoss weight_ring_overshoot, newer than the checkout safe trained
+#   on. That code masks validation predictions to the body, so the objective's
+#   background term is 0 during selection here (safe selected with it live,
+#   see exp1_v7d2_v8c2_safe_ring).
+defaults:
+  - exp1_v7d2_v8c2_safe
+  - _self_
+
+data:
+  output_dir: ${auto_data:output_dir}/exp1-v7d2-v8c2-safe-ringovershoot
+
+losses:
+  pvc:
+    weight_ring_overshoot: 2.87
+    ring_steps: 3
+
+evaluation:
+  final_test_after_training: true

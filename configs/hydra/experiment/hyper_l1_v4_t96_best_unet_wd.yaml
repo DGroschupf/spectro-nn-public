@@ -1,0 +1,122 @@
+# @package _global_
+# The v4-t96 reference run, REGULARISED. One delta, everything else verbatim.
+#
+#   spectro train +experiment=hyper_l1_v4_t96_best_unet_wd
+#
+# WHY A SECOND FILE AND NOT AN EDIT
+# hyper_l1_v4_t96_best_unet_smi_map_body_masked is the reference every result
+# in this repo is measured against, and its own header says the sibling it was
+# forked from is kept untouched so already-trained runs stay reproducible. The
+# same rule applies here: editing it would silently change what "the reference"
+# means and make every number from before incomparable with every number after.
+# This file is the A/B partner, so the pair answers one question cleanly —
+# does weight decay help this model, at this loss balance, on this data?
+#
+# THE DELTA, in full:
+#   optimizer_type:  adam  -> adamw
+#   weight_decay:    0.0   -> 0.01
+# Nothing else. Architecture, loss weights, learning rate, schedule, patch and
+# batch size, cropping, normalisation and evaluation are copied from the parent
+# verbatim, so a difference in the result is attributable to the regulariser.
+#
+# WHY adamw AND NOT Adam(weight_decay=...)
+# torch's Adam folds the L2 term into the gradient, where the second-moment
+# estimate divides it — so the effective decay varies per parameter and the
+# coefficient means something different from every published AdamW number.
+# core.optimizers warns when the two are paired. Norm gains and biases stay out
+# of the decayed group (weight_decay_skip_norm_and_bias, default true).
+#
+# WHY 0.01 AND NOT THE GROKKING LITERATURE'S NUMBERS
+# arXiv:2609.10657 sweeps lambda in {0.1, 0.3, 1.0, 3.0} on two-hidden-layer
+# MLPs fitting 12,769 modular-arithmetic pairs against a discrete 0/1 accuracy.
+# Those magnitudes underfit a 1.45e9-parameter 3D UNet doing dense regression.
+# 0.01 is the ordinary deep-learning starting point, not a transplant. It is a
+# GUESS until search_wd_v9 finishes — that study exists precisely so this
+# number stops being one:
+#
+#   spectro optimize +experiment=search_wd_v9
+#
+# WHAT TO WATCH
+#   spectro grok <output_dir>        (or the Grokking tab in `spectro ui`)
+# Unlike every run before it, this one has a compression force, so the
+# diagnostics have something to report other than "unregularised". Read
+# train/weight_norm together with train_val_gap/loss_total: a falling norm with
+# a flat gap is compression, a falling norm that takes the training loss with
+# it is the decay being too strong. See docs/grok.md.
+#
+# CAVEAT inherited from the parent: runs of that preset trained before the
+# rho_map normalisation fix fed a constant second input channel and are
+# effectively single-channel models. This trains fresh, so it is on the fixed
+# side — which also means it is not comparable to those older runs regardless
+# of the regulariser.
+defaults:
+  - override /model: unet
+  - override /losses: l1
+  - override /cropping: smart
+
+data:
+  output_dir: ${auto_data:output_dir}/exp1-l1-best-v4-t96-smi-map-body-masked-wd
+  volumes:
+    target: smi_map
+    passthrough:
+      - smi_map
+
+model:
+  unet:
+    num_filters: 128
+    num_blocks: 5
+    use_batchnorm: false
+
+input_normalization:
+  clip_to_unit_range: false
+  zero_outside_body: true
+
+training:
+  num_epochs: 1000
+  batch_size: 4
+  num_workers: 4
+  patch_size: 192
+  early_stopping_patience: 500
+  learning_rate: 0.000021330089324065662
+  gradient_clip_norm: 0.5
+  # ---- THE DELTA ----
+  optimizer_type: adamw
+  weight_decay: 0.01
+  weight_decay_skip_norm_and_bias: true
+  # -------------------
+  lr_scheduler:
+    scheduler_type: one_cycle
+    warmup_epochs: 71
+    pct_start: 0.3
+  compile_model: false
+
+cropping:
+  patch_size: [192, 192, 192]
+
+losses:
+  pvc_weight: 1.3105066232356553
+  dice_weight: 0.5072802744021242
+  pvc:
+    region_normalized_l1: false
+    weight_l1_body: 1.0
+    weight_l1_kidney: 0.07105910766721499
+    weight_l1_lesion: 0.00030438343797553613
+    weight_l1_other: 0.20366706830660763
+    weight_boundary_rmse: 0.01034245903345624
+    weight_false_hotspot: 0.6698794089771947
+    weight_gaussblurred_gradient: 0.4610935761608186
+
+evaluation:
+  full_volume_inference: true
+  use_shifted_window_inference: true
+  cpu_stage_base_prediction_for_shifted_inference: true
+  inference_overlap: 0.5
+  val_after_training: true
+  final_test_after_training: true
+  # Restated, not changed — it is already the schema default and the parent
+  # already runs with it. Stated explicitly because this run DEPENDS on it:
+  # train_val_gap/loss_total is the only measurement that separates
+  # compression from underfitting, and a future default flip would quietly
+  # remove the thing that makes this experiment readable.
+  fast_validation:
+    enabled: true

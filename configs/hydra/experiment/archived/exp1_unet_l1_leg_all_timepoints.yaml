@@ -1,0 +1,50 @@
+# @package _global_
+# UNet / L1 body-only denoiser on the noise-variant β=0.05 dataset.
+# Uses aimed cropping biased toward kidneys and organ/bone targets.
+#
+# The all-timepoints twin of exp1_unet_l1_leg: identical training recipe, the
+# multi-timepoint cohort instead of the single-timepoint one, so the pair is a
+# clean head-to-head on cohort composition alone.
+#
+# Run with:
+#   spectro train +experiment=exp1_unet_l1_leg_all_timepoints
+#   spectro train +experiment=exp1_unet_l1_leg_all_timepoints data=cluster
+
+defaults:
+  - override /model: unet
+  - override /losses: l1
+  - override /cropping: aimed
+
+data:
+  # The whole point of this preset. Without it the file overrode only
+  # output_dir and silently trained on the SINGLE-timepoint cohort
+  # (data/*.yaml's default training_data), so the "single vs all timepoints"
+  # comparison was two runs on identical data and the reported RC/NMAE
+  # difference was training noise.
+  training_data: pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu_all_timepoints
+  output_dir: ${auto_data:output_dir}/exp1_unet_l1_leg_all_timepoints
+
+input_normalization:
+  clip_to_unit_range: false
+
+training:
+  patch_size: 128
+  batch_size: 8
+  early_stopping_patience: 200
+  lr_scheduler:
+    scheduler_type: one_cycle
+    warmup_epochs: 0
+    max_lr_factor: 1.0
+    pct_start: 0.3
+
+cropping:
+  patch_size: [128, 128, 128]
+
+evaluation:
+  use_shifted_window_inference: true
+  cpu_stage_base_prediction_for_shifted_inference: true
+  val_after_training: true
+  final_test_after_training: true
+
+optimization:
+  enabled: false

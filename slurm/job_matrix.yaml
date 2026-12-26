@@ -1,0 +1,57 @@
+# Hardware matrix for the generated run_*.sh SLURM submit scripts.
+#
+# One row per script. scripts/gen_slurm_scripts.py renders each row through
+# slurm/templates/<kind>.sh.tmpl and writes it into slurm/; the rendered
+# scripts are committed so `sbatch` on the cluster needs only the checkout.
+# tests/test_slurm_scripts.py fails when a rendered script is out of date.
+#
+#   python scripts/gen_slurm_scripts.py          # re-render
+#   python scripts/gen_slurm_scripts.py --check  # verify, exit 1 when stale
+#
+# Columns
+#   kind         train | finalize | retrain  (picks the template)
+#   gpu / gpus   --gres=gpu:<gpu>:<gpus>
+#   partition    jobs-gpu (8 h class) or jobs-gpu-long
+#   mem / time   --mem / --time, verbatim SLURM syntax
+#   distributed  auto = one DDP replica per GPU; fsdp = shard the model
+#                (runtime.fsdp.sharding_strategy=full_shard) for models too
+#                large for one GPU. Both spawn one worker per visible GPU;
+#                no torchrun/srun is involved.
+#
+# Hand-written scripts that are NOT in this matrix (distinct purpose, not a
+# hardware variant): run_job_ddp.sh (srun multi-node), run_job_b200_probe_memory.sh,
+# run_resume_*.sh, run_search*.sh, run_eval.sh, run_infer.sh, run_pipeline.sh.
+
+scripts:
+  # --- train: 8 h partition -------------------------------------------------
+  # run_job.sh is the documented default entry point (frontend "train" kind,
+  # README); it is the same job as run_job_b200_1gpu.sh.
+  - {name: run_job.sh,                     kind: train, gpu: b200, gpus: 1, partition: jobs-gpu,      mem: 128G, time: "08:00:00",   distributed: auto}
+  - {name: run_job_b200_1gpu.sh,           kind: train, gpu: b200, gpus: 1, partition: jobs-gpu,      mem: 128G, time: "08:00:00",   distributed: auto}
+  - {name: run_job_b200_2gpu.sh,           kind: train, gpu: b200, gpus: 2, partition: jobs-gpu,      mem: 192G, time: "08:00:00",   distributed: auto}
+  - {name: run_job_a100_1gpu.sh,           kind: train, gpu: a100, gpus: 1, partition: jobs-gpu,      mem: 128G, time: "08:00:00",   distributed: auto}
+  - {name: run_job_a100_2gpu.sh,           kind: train, gpu: a100, gpus: 2, partition: jobs-gpu,      mem: 192G, time: "08:00:00",   distributed: auto}
+  - {name: run_job_a100_2gpu_fsdp.sh,      kind: train, gpu: a100, gpus: 2, partition: jobs-gpu,      mem: 192G, time: "08:00:00",   distributed: fsdp}
+  - {name: run_job_a100_4gpu_fsdp.sh,      kind: train, gpu: a100, gpus: 4, partition: jobs-gpu,      mem: 192G, time: "08:00:00",   distributed: fsdp}
+
+  # --- train: long partition (3 days) ---------------------------------------
+  - {name: run_job_long_b200_1gpu.sh,      kind: train, gpu: b200, gpus: 1, partition: jobs-gpu-long, mem: 128G, time: "3-00:00:00", distributed: auto}
+  - {name: run_job_long_b200_2gpu.sh,      kind: train, gpu: b200, gpus: 2, partition: jobs-gpu-long, mem: 192G, time: "3-00:00:00", distributed: auto}
+  - {name: run_job_long_a100_1gpu.sh,      kind: train, gpu: a100, gpus: 1, partition: jobs-gpu-long, mem: 128G, time: "3-00:00:00", distributed: auto}
+  - {name: run_job_long_a100_2gpu.sh,      kind: train, gpu: a100, gpus: 2, partition: jobs-gpu-long, mem: 192G, time: "3-00:00:00", distributed: auto}
+  - {name: run_job_long_a100_4gpu.sh,      kind: train, gpu: a100, gpus: 4, partition: jobs-gpu-long, mem: 256G, time: "3-00:00:00", distributed: auto}
+  - {name: run_job_long_a100_4gpu_fsdp.sh, kind: train, gpu: a100, gpus: 4, partition: jobs-gpu-long, mem: 256G, time: "3-00:00:00", distributed: fsdp}
+
+  # --- finalize: best search trial -> full retrain --------------------------
+  # run_finalize.sh is what run_pipeline.sh submits after the search array.
+  - {name: run_finalize.sh,                kind: finalize, gpu: a100, gpus: 1, partition: jobs-gpu-long, mem: 64G,  time: "2-00:00:00", distributed: auto}
+  - {name: run_finalize_a100_1gpu.sh,      kind: finalize, gpu: a100, gpus: 1, partition: jobs-gpu-long, mem: 128G, time: "7-00:00:00", distributed: auto}
+  - {name: run_finalize_a100_2gpu.sh,      kind: finalize, gpu: a100, gpus: 2, partition: jobs-gpu-long, mem: 192G, time: "7-00:00:00", distributed: fsdp}
+  - {name: run_finalize_a100_4gpu.sh,      kind: finalize, gpu: a100, gpus: 4, partition: jobs-gpu-long, mem: 256G, time: "7-00:00:00", distributed: fsdp}
+  - {name: run_finalize_b200_1gpu.sh,      kind: finalize, gpu: b200, gpus: 1, partition: jobs-gpu-long, mem: 128G, time: "7-00:00:00", distributed: auto}
+  - {name: run_finalize_b200_2gpu.sh,      kind: finalize, gpu: b200, gpus: 2, partition: jobs-gpu-long, mem: 192G, time: "7-00:00:00", distributed: fsdp}
+
+  # --- retrain: a filled-in retrain preset, no Optuna -----------------------
+  - {name: run_retrain.sh,                 kind: retrain, gpu: b200, gpus: 1, partition: jobs-gpu-long, mem: 64G,  time: "1-00:00:00", distributed: auto}
+  - {name: run_retrain_b200_1gpu.sh,       kind: retrain, gpu: b200, gpus: 1, partition: jobs-gpu-long, mem: 128G, time: "7-00:00:00", distributed: auto}
+  - {name: run_retrain_b200_2gpu.sh,       kind: retrain, gpu: b200, gpus: 2, partition: jobs-gpu-long, mem: 192G, time: "7-00:00:00", distributed: fsdp}

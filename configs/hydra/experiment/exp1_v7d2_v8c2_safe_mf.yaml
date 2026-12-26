@@ -1,0 +1,53 @@
+# @package _global_
+# UNet safe + scale anchor — exp1_v7d2_v8c2_safe with the paper's metabolic-fidelity term added.
+# Use with: spectro train exp1_v7d2_v8c2_safe_mf
+#
+# WHY
+#   On the test split the safe UNet recovers lesions (per-lesion RC 0.74) but
+#   loses the body level at 168 h (body RC 0.88 +- 0.14); exp1_v7d2_paperloss
+#   holds the level at every timepoint (1.00-1.04, sd <= 0.04) but recovers
+#   lesions poorly (0.63). The paper loss is effectively L_MF alone — 95-98 %
+#   of its training loss is 0.1 x L_MF, focal frequency contributes ~0 — and
+#   L_MF's bias term, |mean_t - mean_p| / sd_t per sample, charges a relative
+#   level error the same at 168 h as at 24 h, where L1/L2 discount it by the
+#   4-5x lower activity. SwinFIR gets the same anchor from its global
+#   residual. This run asks: does the anchor fix the UNet's calibration
+#   without costing safe's lesion recovery? One change against safe, nothing
+#   else: the recipe is INHERITED through the defaults list.
+#
+# THE WEIGHT — 0.1, the paper preset's own
+#   L_MF on a 160^3 crop is ~0.4-0.6 (crop ~ full volume: most volumes are
+#   163-243 slices, so a crop holds most of the body), while safe's own terms
+#   fall from ~0.65 (epoch 10) to ~0.075 (150) and ~0.03 (300). At 0.1 the
+#   anchor is ~6 % of the loss at epoch 10, ~35 % at 150 and ~60 % at 300 —
+#   strongest late, when the 168 h collapse forms.
+#   The paper-loss run logged a training L_MF of 2-5 against 0.28-0.30 on
+#   full val volumes. That was an artefact, fixed in PVCLoss before this run:
+#   the targets are piecewise constant, and crops through the legs of the 16
+#   long training volumes (patients 002, 015, 192, 246; 383-431 slices) hold
+#   one target value, so sd_t = 0 and the bias term divided by eps (~7e4 on
+#   one crop; with gradient clipping such a step was all L_MF). Flat-target
+#   samples are now left out of the term (_FIDELITY_FLAT_CV). The paper-loss
+#   run trained WITH the artefact (~4 % of its steps); this one without.
+#
+# SUCCESS, fixed before the run (test split, against safe)
+#   body RC at 168 h ~1.0 with sd <= 0.05; per-lesion RC >= 0.70; kidney RC
+#   at 168 h <= 1.10. One seed: objective differences below ~0.05-0.1 are
+#   noise, so read the three criteria, not the objective.
+#
+# AFTER TRAINING
+#   The model choice is made (safe is the main UNet), so this run scores the
+#   test split itself: checkpoints/evaluation/test/.
+defaults:
+  - exp1_v7d2_v8c2_safe
+  - _self_
+
+data:
+  output_dir: ${auto_data:output_dir}/exp1-v7d2-v8c2-safe-mf
+
+losses:
+  pvc:
+    weight_metabolic_fidelity: 0.1
+
+evaluation:
+  final_test_after_training: true

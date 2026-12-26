@@ -1,0 +1,59 @@
+# @package _global_
+# UNet trained on the transport loss alone — exp1_v7d2_l1body_adamw with the body L1 replaced by the multi-scale transport distance.
+# Use with: spectro train exp1_v7d2_transport
+#
+# WHY
+#   Neither the body-L1 baseline nor safe keeps the activity around a lesion:
+#   summed over each lesion and its 3-voxel ring, the prediction holds 0.78
+#   (baseline) and 1.41 (safe) times the reference, the reconstruction 1.09
+#   (coupled test, 2026-10-20). The partial-volume effect only relocates
+#   activity; the baseline deletes it, safe creates it. A voxel-wise L1 charges
+#   a lesion placed one voxel off more than deleting 30 % of it, so under an
+#   uncertain edge its optimum is the voxel-wise median, which deletes small
+#   lesions (230 of 1720 lesions of 1-5 ml below RC 0.1 for the baseline).
+#   The transport (earth mover's) distance charges moved activity by the
+#   distance and created or deleted activity in full, so it reverses that
+#   order (core.losses.transport, tests/core/losses/test_transport.py).
+#
+# WHAT CHANGES — the loss only, against exp1_v7d2_l1body_adamw
+#   * losses.pvc.weight_l1_body 1 -> 0, weight_transport 0 -> 1:
+#       per crop, sum|d| + sum_s s * sum|G_s * d| + 16 * |sum d| over
+#       (1 + 1 + 2 + 4 + 8 + 16) * sum(target), d = (pred - target) * body,
+#       s = 1, 2, 4, 8 voxels (4-32 mm).
+#     Its voxel term is the body L1 of the counterpart, normalised by the
+#     crop's activity instead of its voxel count; the scales and the net
+#     activity term are the change. No region weights, no Dice.
+#   Network, crop, AdamW, schedule, epochs, objective and checkpoint selection
+#   are safe's, inherited through exp1_v7d2_l1body_adamw, so the pair
+#   (this, exp1_v7d2_l1body_adamw) isolates the loss. Confound: the
+#   normalisation per crop also lets every time point weigh the same, which
+#   the voxel-count L1 does not.
+#
+# SUCCESS, fixed before the run (coupled test, against exp1_v7d2_l1body_adamw)
+#   * activity of lesion + 3-voxel ring within 1 +- 0.1 of the reference at
+#     every time point;
+#   * mean lesion RC of the 1-5 ml class clearly above the counterpart's,
+#     with fewer lesions below RC 0.1;
+#   * |1 - body RC| per time point not above the counterpart's + 0.02, COV
+#     ratio not above twice the counterpart's.
+#   If the lesions are kept without region weights, conservation alone does
+#   what safe's ten searched weights do. One seed.
+#
+# CODE
+#   Needs PVCLoss weight_transport and gaussian_blur3d(padding="zeros").
+defaults:
+  - exp1_v7d2_l1body_adamw
+  - _self_
+
+data:
+  output_dir: ${auto_data:output_dir}/exp1-v7d2-transport
+
+losses:
+  pvc:
+    weight_l1_body: 0.0
+    weight_transport: 1.0
+    transport_sigmas: [1.0, 2.0, 4.0, 8.0]
+    transport_total_weight: 16.0
+
+evaluation:
+  final_test_after_training: true

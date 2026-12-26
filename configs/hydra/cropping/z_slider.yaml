@@ -1,0 +1,47 @@
+# Z-slider cropping: full in-plane field of view, sliding only along z.
+#
+# WHY THIS EXISTS
+# This cohort's in-plane matrix is a constant 204x204 while z spans 177..383
+# (scripts/dataset_shape_stats.py over 177 patients). A cubic patch therefore
+# crops the one pair of axes with nothing to select. At the cubic 192 that
+# search_arch_v7 pins:
+#
+#   * 12 voxels of in-plane freedom — two crops of the same patient overlap by
+#     >= 94%, so `foreground_prob` has nowhere to aim and the crop contributes
+#     almost no augmentation;
+#   * 15.3% of patients are shorter than 192 in z and get zero-padded;
+#   * it is the tightest capacity corner: 128 filters joint over blocks 2..5.
+#
+# The z-slider is strictly cheaper than that cubic patch while seeing MORE:
+# (160, 204, 204) is 6.66 Mvox against a cubic 192's 7.08 Mvox, keeps the full
+# in-plane field of view instead of 192 of 204, gives 47 voxels of real z-jitter,
+# pads nobody, and lifts the joint filter bound from 128 to 160 at batch 4.
+#
+# HOW IT WORKS
+# Only patch_size[0] is read; the in-plane entries are replaced by -1 (MONAI's
+# "this axis in full" sentinel, honoured by RandCropByPosNegLabeld, SpatialPadd
+# and sliding_window_inference alike). A volume shorter than patch_size[0] is
+# still padded in z, and in z only.
+enabled: true
+strategy: smart
+patch_geometry: z_slider
+# Data-per-epoch equalisation across patch sizes. `null` = one crop per
+# patient per epoch, the historical behaviour, which is correct whenever the
+# patch size is fixed. Set it (to the patch the epoch budget was tuned for)
+# only when a study SEARCHES patch size — see
+# configs/hydra/optimization/archived/search_arch_v7.yaml.
+reference_patch_size: null
+# [z, _, _] — the in-plane entries are ignored, kept 3-long for the schema.
+patch_size: [160, 204, 204]
+# The in-plane extent memory is SIZED against (the crop itself takes whatever
+# the volume has). Required: the HPO pre-flight probe builds its dummy batch
+# before any volume is loaded, so it cannot measure this. 204 is this cohort's
+# in-plane matrix, constant across all 177 patients — re-read it from
+# scripts/dataset_shape_stats.py before pointing this at another dataset.
+z_slider_inplane: 204
+foreground_prob: 0.7
+# label_key / aimed_label_key are canonical batch roles (input / target / seg /
+# body_mask / lesion_map), never disk keys — enforced by CroppingConfig.
+label_key: body_mask
+aimed_label_key: seg
+kidney_labels: [2, 3]

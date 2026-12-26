@@ -1,0 +1,16 @@
+# @package _global_
+# Mamba retrain template: what a full-length retrain changes on top of the search.
+#
+# Not a standalone recipe — model, patch size and LR schedule come from the
+# search experiment preset; see exp1_l1_retrain.yaml and
+# scripts/write_retrain_config.py (RETRAIN_TEMPLATE_KEYS).
+
+training:
+  num_epochs: 1000
+  early_stopping_patience: 300
+
+evaluation:
+  use_shifted_window_inference: true
+  cpu_stage_base_prediction_for_shifted_inference: true
+  val_after_training: true
+  final_test_after_training: true

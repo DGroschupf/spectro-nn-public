@@ -1,0 +1,46 @@
+# @package _global_
+# Full-length UNet retrain, PURE L1 (no boundary/gradient/hotspot/dice terms),
+# with region emphasis on kidney + lesion. Patch size ~matches the v4 search best.
+defaults:
+  - override /model: unet
+  - override /losses: l1
+
+data:
+  output_dir: ${auto_data:output_dir}/exp1-l1-kidney-lesion
+
+training:
+  num_epochs: 1000
+  early_stopping_patience: 300
+  batch_size: 4
+  use_amp: true
+  patch_size: 192
+  lr_scheduler:
+    scheduler_type: one_cycle
+    max_lr_factor: 1.0
+    pct_start: 0.025
+
+tracking:
+  allow_overwrite: true
+
+cropping:
+  patch_size: [192, 192, 192]
+
+evaluation:
+  use_shifted_window_inference: true
+  cpu_stage_base_prediction_for_shifted_inference: true
+  val_after_training: true
+  final_test_after_training: true
+
+# Pure L1: only the region L1 terms are active; every shape/boundary/aux term is 0.
+losses:
+  pvc_weight: 1.0
+  dice_weight: 0.0
+  pvc:
+    weight_l1_body: 1.0      # baseline whole-body denoising
+    weight_l1_other: 0.1     # outside-body: suppress out-of-body artifacts
+    weight_l1_kidney: 3.0    # kidney emphasis
+    weight_l1_lesion: 6.0    # lesion emphasis (smallest structure -> highest)
+    weight_boundary_rmse: 0.0
+
+optimization:
+  enabled: false

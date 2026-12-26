@@ -1,0 +1,59 @@
+# @package _global_
+# Timepoint-specific UNet — exp1_v7d2_v8c2_safe trained on the 24 h scans only.
+# Use with: spectro train exp1_v7d2_v8c2_safe_24h
+#
+# One of four (_24h / _48h / _72h / _168h) for the dosimetry comparison "one
+# model for all timepoints against one model per timepoint". The recipe is
+# INHERITED, not copied: everything not set below is exp1_v7d2_v8c2_safe's
+# (network, loss, optimizer, schedule, objective, checkpoint selection), so
+# each of the four differs from the all-timepoints model in its training data
+# only. This header speaks for all four.
+#
+# DATA
+#   scripts/split_dataset_by_timepoint.py <training_data_root>/<cohort>
+#   writes <cohort>_24h etc. next to the cohort: the same files in the same
+#   splits, filtered by the -t24 token, so no patient changes sides. The
+#   cohort is exp1_v7d2_v8c2_safe's own (…_intermitten_v2), so the pooled and
+#   the per-timepoint models see the same patients in the same splits.
+#   train / val / test: 135 / 35 / 28 (24, 48, 168 h), 135 / 35 / 29 (72 h:
+#   one patient has only its 72 h scan).
+#   Input normalization is refitted per run on the training split. Measured
+#   on the cohort, the input's 99.9th body percentile is ~430 (24 h), ~270
+#   (48 h), ~230 (72 h) and ~70 (168 h) against ~315 over all timepoints: the
+#   168 h model sees its data 4.5x larger than the all-timepoints model does.
+#
+# BUDGET — the same 300 epochs, on purpose
+#   A quarter of the cases per epoch means a quarter of the full cohort's
+#   optimizer steps, with the same number of passes over every case and
+#   the same one_cycle shape (it is defined in fractions of the run). It is
+#   not scaled to equal steps because the evidence points the other way: on
+#   the 124-case cohort (v8b) 9,300 steps were already past the turn — every
+#   finished trial had its validation minimum at epoch 180-250 of 300.
+#   Check it on the first run (checkpoints/validation_trace.jsonl, or
+#   spectro grok <output_dir>): if the smoothed val/objective is still falling
+#   at epoch 300 the model is undertrained; re-run with equal steps,
+#     training.num_epochs=1200 evaluation.validate_every_n_epochs=20
+#   and its own data.output_dir.
+#
+# COMPARING WITH THE ALL-TIMEPOINTS MODEL
+#   Case by case: this run's checkpoints/evaluation/val/per_sample_metrics.json
+#   against the entries of exp1_v7d2_v8c2_safe's whose file name ends in -t24.
+#   Both sides use best_model.pt, picked on the median of 3 validation passes;
+#   here a pass is 27 cases instead of 108, so the pick is noisier.
+#
+# ANOTHER RECIPE: no new file needed, any preset takes the data override —
+#   spectro train exp1_v7d2_paperloss \
+#     data.training_data=<cohort>_24h data.output_dir=<its own dir>
+defaults:
+  - exp1_v7d2_v8c2_safe
+  - _self_
+
+data:
+  training_data: pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2_24h
+  output_dir: ${auto_data:output_dir}/exp1-v7d2-v8c2-safe-24h
+
+training:
+  # An epoch is a quarter as long here. Every 4th keeps the resume bundle
+  # (3x the parameter bytes) at the all-timepoints run's wall-clock cadence;
+  # the last epoch always writes one. No effect on the trained model.
+  resume_checkpoint_every: 4

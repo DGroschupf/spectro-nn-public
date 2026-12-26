@@ -1,0 +1,25 @@
+# @package _global_
+# UNet safe with the boundary RMSE on the whole kidney and lesion shell.
+# Use with: spectro train exp1_v7d2_v8c2_safe_lesionshell
+#
+# WHY
+#   safe scores the boundary RMSE on the shell of the lesion map's kidneys and
+#   lesions intersected with the shell of the segmented kidneys and bones
+#   (boundary_shell: seg_and_lesion_map). A lesion lies inside its bone, so the
+#   bone shell keeps only the part of the lesion edge at the bone surface, and
+#   a lesion that does not reach the surface is not scored at all.
+#
+# WHAT CHANGES — one thing against safe
+#   * loss: boundary_shell lesion_map, the whole shell of the kidneys and
+#     lesions. Weight, width and everything else are safe's, INHERITED through
+#     the defaults list.
+defaults:
+  - exp1_v7d2_v8c2_safe
+  - _self_
+
+data:
+  output_dir: ${auto_data:output_dir}/exp1-v7d2-v8c2-safe-lesionshell
+
+losses:
+  pvc:
+    boundary_shell: lesion_map

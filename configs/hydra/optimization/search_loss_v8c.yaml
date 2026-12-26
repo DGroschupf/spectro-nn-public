@@ -1,0 +1,287 @@
+# UNet loss-balance search — v8c. Restart of v8b (same stage) with three
+# objective terms retired, the final score put on the pruner's axis, and
+# weight decay as a fourteenth dimension.
+#
+# Stage 1 (search_arch_v7)  : search architecture, loss FIXED to v4-best.
+# Stage 2 (v8 -> v8b -> this): search loss, architecture FIXED to stage 1's winner.
+#
+# WHY A RESTART, NOT A CONTINUATION
+# v8b ran 15 trials on ONE worker between 2026-09-14 and 2026-09-17 (5
+# complete, 8 pruned at 180, 1 failed, 1 crawling — see the last section).
+# Its read-out found four things, none of them visible from the values alone.
+#
+# 1. kidney_rc_voxel decided the ranking, and it does not measure recovery.
+#    Its cohort mean was 1.79..1.98 (ideal 1.0) on every finished trial; at
+#    weight 0.5 it contributed 0.39..0.49 of totals between 1.19 and 1.37 —
+#    about 35% of the score — and its spread between trials (0.095 weighted)
+#    was the largest of any term. What it measures follows from the other two
+#    kidney terms of the same trials: region-mean RC ~1.0 and hot-core RC
+#    ~0.89. The kidney's activity is recovered on average and its peak is
+#    slightly under, so a per-voxel ratio of 1.9 can only come from voxels
+#    where the target is small and the prediction is not — spill-in into the
+#    kidney's low-activity voxels. That IS a partial-volume residual, but the
+#    metric is a mean of ratios: unbounded above, dominated by the coldest
+#    voxels that clear the 5% floor, and out of proportion to the activity
+#    involved. It made trial #0 (lesion_each_rc mean 0.870) beat trial #11
+#    (0.899) although #11 was better on every lesion term — the terms this
+#    stage exists to optimise. Weight 0. The metric is still computed and
+#    reported (`rc_lesionmap_voxel`), it just no longer ranks trials.
+#
+# 2. lesion_rc_hotcore and lesion_rc_voxel are lesion_rc. On every trial the
+#    three cohort means agree to eight digits (0.9250681157 / 0.9250681157 /
+#    0.9250681202 on #0). The target's lesion activity is one value per case,
+#    so the top-1% quantile of the pooled lesion region is the whole region
+#    and the per-voxel ratio is the region ratio. The two terms were a hidden
+#    2x on lesion_rc, not the peak-sensitivity v8's header promised. Weight 0;
+#    lesion_rc stays at 1.0. (kidney_rc_hotcore does move on its own —
+#    0.874..0.904 against a region RC of 0.98..1.02 — and keeps its 0.5.)
+#    body_rc_voxel is the same mean-of-ratios construction as point 1, over
+#    the body with a floor of 5% of the body's peak; it sat at 0.89..0.92
+#    with almost no spread. Weight 0 too — body_rc and body_nmae cover it.
+#
+# 3. The final score was one raw validation pass on best_model.pt. The
+#    checkpoint is chosen on the median of the last three passes (v8's
+#    selection_smoothing_window), but the trial value was that checkpoint's
+#    own raw evaluation: v8b's leader #0 scored 1.194 against a smoothed
+#    minimum of 1.277 (tail mean 1.424 — worse than #7 and #11), while the
+#    other four finished trials sat within 0.013 of their smoothed minimum.
+#    The lucky dip the window was added to remove had come back at the level
+#    of the final ranking, and TPE spent trials #10, #12, #13 and #14 in #0's
+#    corner (l2_lesion 3.6..5.0, l2_body 4..9.7) on the strength of it.
+#    Fixed in code, not here: Optimizer._selection_scored_value scores a
+#    trial on the smoothed selection value when selection ran on
+#    val/objective — the exact number the pruner ranked it on. The raw pass
+#    is kept on the trial as user attr final_eval_objective.
+#
+# 4. Every finished trial got WORSE over its last third. Smoothed minimum at
+#    epoch 180..250, then +0.10..+0.15 by epoch 299 (#0: 1.28 -> 1.41, #3:
+#    1.38 -> 1.51, #10: 1.32 -> 1.48) while the one-cycle LR annealed to ~0.
+#    That is the signature of overfitting in the low-LR tail, and every study
+#    up to v8b ran unregularised (weight_decay did not exist as a field).
+#    Hence weight_decay below, under AdamW (the experiment preset pins
+#    optimizer_type: adamw; AdamW at decay -> 0 is Adam, so the low end of the
+#    range reproduces v8b). This folds the question search_wd_v9 asks into
+#    the stage that needs the answer; v9 stays valid as the one-axis A/B on
+#    the v4 reference if it is still wanted.
+#
+# Two things v8b did NOT do, and this restart must: the warm start (v8b's
+# first ten trials were TPE's random start-up, none of v8's configurations
+# was ever re-run) and a second worker (nothing ever overlapped).
+#
+# The trial values here are NOT comparable with v8b's (different weights)
+# nor with v8's or earlier (different terms).
+enabled: true
+study_name: spectro-exp1-loss-search-v8c
+n_trials: 1000
+timeout_seconds: 597600
+sampler: tpe
+# Unchanged from v8b: one ASHA rung at 180. v8's epoch-60 rung had the wrong
+# sign; the epoch-180 value had rho +0.75 with the steady state on v8. On
+# v8b's 13 trials past 180 the rung value had rho +0.3 with the five finished
+# trials' tail — thin, but nothing here says the rung is wrong.
+pruner: asha
+storage: journal://${data.output_dir}/optuna/study.journal
+load_if_exists: true
+min_resource: 180
+max_resource: 300
+reduction_factor: 3
+multi_objective: false
+
+# The study objective itself, every term of objective_weights, on the same
+# full-volume validation inference the final score uses — and since v8c the
+# final score IS the smoothed value of this series at the selected epoch.
+prune_metric: objective
+
+# Fixed reference loss for the fallback prune path only (prune_metric above
+# takes precedence). Unchanged from v5..v8b.
+prune_reference_loss:
+  pvc_weight: 1.0
+  dice_weight: 0.0
+  pvc:
+    weight_l1_body: 1.0
+    weight_l1_other: 0.25
+    weight_l1_kidney: 0.5
+    weight_l1_lesion: 0.5
+    weight_false_hotspot: 1.0
+    weight_boundary_rmse: 0.0
+    weight_gaussblurred_gradient: 0.3
+
+# v8b's weights with kidney_rc_voxel, lesion_rc_voxel, lesion_rc_hotcore and
+# body_rc_voxel at 0 (points 1 and 2 above). What remains is one term per
+# question: region recovery of kidneys, pooled lesions and body; the kidney
+# peak (the only hot-core term that measures something the region RC does
+# not on this cohort); every lesion on its own, size-weighted; in-body error;
+# leakage; invented uptake outside the organs. Lesion group 2.5 against the
+# kidneys' 1.5 — the same 1.7:1 emphasis v8b intended (3.5 : 2.0), now
+# without the hidden 2x on lesion_rc and the 35% kidney spill-in term.
+objective_weights:
+  kidney_rc: 1.0
+  lesion_rc: 1.0
+  kidney_rc_hotcore: 0.5
+  lesion_rc_hotcore: 0.0
+  kidney_rc_voxel: 0.0
+  lesion_rc_voxel: 0.0
+  body_rc: 0.5
+  body_rc_voxel: 0.0
+  lesion_each_rc: 1.5
+  kidney_crc: 0.0
+  lesion_crc: 0.0
+  body_nmae: 2.0
+  global_nmae: 0.0
+  background: 0.5
+  false_positive: 1.0
+
+search_space:
+  # --- Optimizer / schedule / regulariser (3 dims) ---
+  # LR bounds unchanged from v8/v8b. v8b's early read (13 trials past the
+  # rung): the four trials above 6e-5 were the four worst (rho +0.60 with the
+  # rung value), v8's only clear loser sat at 9e-6. The sampler has both ends
+  # to learn from; nothing is narrowed on 13 trials.
+  learning_rate:
+    min: 0.000005 # 5e-6
+    max: 0.0002 # 2e-4
+    log: true
+  lr_scheduler_pct_start:
+    min: 0.05
+    max: 0.45
+  # NEW. Log-uniform over the ordinary deep-learning span; 1e-6 under AdamW
+  # is "effectively none", so the study can answer "no decay" without being
+  # forced off zero, and the re-run configurations are queued at exactly
+  # that value (see the warm start below). Do NOT transplant the grokking
+  # literature's lambda ~1: those magnitudes belong to tiny memorisable
+  # datasets and would underfit dense 3D regression (see
+  # OptimizationSearchSpaceConfig.weight_decay). Norm gains and biases stay
+  # out of the decayed group (training.weight_decay_skip_norm_and_bias).
+  weight_decay:
+    min: 0.000001 # 1e-6
+    max: 0.1
+    log: true
+
+  # --- L1 loss balance (7 dims) --- unchanged from v8b.
+  # dice_weight has been pinned at a 0.4 floor since v2, so no study has ever
+  # been able to switch the term off: a best trial mid-range says "somewhere in
+  # [0.4, 0.8]", not "better than none". Two things to know before reopening it.
+  #
+  # 1. WHAT THE TERM IS. SoftDiceLoss is not a set-overlap measure. On
+  #    continuous predictions with a quadratic denominator it equals
+  #    ||pred - target||^2 / (||pred||^2 + ||target||^2) up to eps, and for
+  #    pred = c*target that is (c-1)^2/(c^2+1) -- minimal at c = 1 and
+  #    log-symmetric, i.e. a penalty on the kidney/lesion region's recovery
+  #    coefficient. It therefore overlaps in purpose with pvc_l2_kidney_weight
+  #    and pvc_l2_lesion_weight; the three are correlated dimensions.
+  #
+  # 2. WIDENING THIS RANGE DOES NOTHING ON A RUNNING STUDY. The sampler is
+  #    TPESampler(multivariate=True, group=True). On resume, Optuna builds the
+  #    relative search space from the stored trials and _SearchSpaceGroup keeps
+  #    the FIRST-seen distribution per parameter name;
+  #    check_distribution_compatibility only compares the class and the log
+  #    flag, so a changed low/high raises no error and logs no warning -- the
+  #    new bound is recorded per trial and never sampled from. Measured on
+  #    Optuna 4.8.0 with this exact sampler: after widening 0.4->0.0, 0 of 30
+  #    resumed trials landed below 0.4, while a fresh study put 25 of 30 there.
+  #    So opening it needs a NEW study, or a migration that rewrites the
+  #    distribution on the imported trials.
+  #
+  # Left at 0.4 here on purpose: v8c is running, and a bound that cannot take
+  # effect is worse than no change, because it reads as if it had.
+  # The cheaper answer is one ablation run against the reference config:
+  #   spectro train +experiment=archived/hyper_l1_v4_t96_best_unet_smi_map_body_masked \
+  #       losses.dice_weight=0.0
+  dice_weight:
+    min: 0.4
+    max: 0.8
+  pvc_l1_other_weight:
+    min: 0.0
+    max: 0.5
+  pvc_l1_kidney_weight:
+    min: 0.0
+    max: 0.5
+  # v8b's two best trials on the lesion terms (#7, #11) both sat at this cap
+  # (0.246 / 0.249 of 0.25). Widened 0.25 -> 0.5 in the direction the data
+  # points, nothing narrowed — the same rule v8b applied to its own bounds.
+  pvc_l1_lesion_weight:
+    min: 0.0
+    max: 0.5
+  pvc_boundary_rmse_weight:
+    min: 0.0
+    max: 0.3
+  pvc_false_hotspot_weight:
+    min: 0.0
+    max: 1.5
+  pvc_gaussblurred_gradient_weight:
+    min: 0.0
+    max: 2.0
+
+  # --- L2 loss balance (3 dims) --- unchanged from v8b. The realised
+  # loss_l2_*/loss_l1_* ratio check v8's header asked for is still not done;
+  # do it from the catalog before this study gets deep.
+  pvc_l2_body_weight:
+    min: 0.0
+    max: 10.0
+  pvc_l2_kidney_weight:
+    min: 0.0
+    max: 5.0
+  pvc_l2_lesion_weight:
+    min: 0.0
+    max: 5.0
+
+  # --- Deliberately NOT searched --- unchanged from v8.
+  search_patch_size: false
+
+# WARM START — by re-running, not by copying scores; and this time actually
+# run it BEFORE the first worker starts (v8b's never was). The objective
+# changed again, so no v8/v8b value can be copied — and v8b cannot be
+# re-scored either: its trials never flushed their per-epoch terms to the
+# catalog and each trial dir (with its traces) was deleted at trial end. From
+# v8c on the traces survive (trial_traces/, see below), so the NEXT weight
+# change can be answered by re-scoring. The finished configurations of both
+# predecessors are queued as this study's first trials, each pinned at
+# weight_decay 1e-6 (= v8b's zero under AdamW) so the re-run is a re-run and
+# not a random draw on the new axis:
+#   python scripts/warm_start_study.py <v8 journal> spectro-exp1-loss-search-v8 \
+#       <v8c journal> spectro-exp1-loss-search-v8c --enqueue 4 --rank-by tail \
+#       --set weight_decay=0.000001
+#   python scripts/warm_start_study.py <v8b journal> spectro-exp1-loss-search-v8b \
+#       <v8c journal> spectro-exp1-loss-search-v8c --enqueue 5 --rank-by tail \
+#       --set weight_decay=0.000001
+# Each source is ranked on its OWN axis (the two are not comparable with each
+# other or with v8c), which is why these are two commands and not one pool.
+# v8: --rank-by tail orders by the steady-state selection value (mean over
+# epochs >= 250); v8 was flat (9 of 10 within 0.05), so its top 4 is a spread
+# of good starting points, not a ranking. v8b: --enqueue 5 takes ALL of its
+# finished trials (#11, #7, #0, #10, #3), because its tail still carries
+# kidney_rc_voxel and choosing 4 of 5 on that axis would be choosing on the
+# term this study retires. Cost 9 x 4.7 h — about 21 h on two B200 workers,
+# the array width this study needs (run_search.sh: --array=0-1%2).
+#
+# THE v8b RE-RUNS ARE ALSO A SEED-NOISE MEASUREMENT. Each is v8b's
+# configuration again (Adam -> AdamW at decay 1e-6 is numerically the same
+# optimizer). v8b's own final pass, re-scored under the weights above, was:
+#   #0 0.675   #11 0.682   #7 0.719   #3 0.743   #10 0.759
+# Compare each with the re-run's user attr final_eval_objective — the same
+# statistic (raw post-training pass of best_model.pt), not the trial value
+# (smoothed). The pair differences are the run-to-run noise of this stage; a
+# winner closer than that to the runner-up is not a result. Caveat: the
+# re-run selects its checkpoint on these weights, v8b selected on its own, so
+# the checkpoint epoch can differ within a pair.
+#
+# TRIAL TRACES. Every trial leaves
+#   ${data.output_dir}/trial_traces/trial_NNNNN/checkpoints/
+#     validation_trace.jsonl  one line per validation pass: selection key,
+#                             raw + smoothed value, every val/objective/<term>
+#     grokking_trace.jsonl    one line per epoch: train loss, weight norm,
+#                             train/val gap, lr, weight decay
+# The first re-scores the study under other weights (median of the last 3
+# passes, as selection does); the second is what tells decay-as-compression
+# from decay-as-underfitting: spectro grok <that trial_NNNNN folder>.
+#
+# THE WORKER. v8b's single worker was stable at ~57 s/epoch for trials 0..11,
+# then 67 s/epoch (#12), 191 s/epoch (#13, FAILED at epoch 94 after 5 h, the
+# next trial started on the same worker id a second later) and ~1 h/epoch
+# (#14: epoch 13 after 16 h). A progressive slowdown on one process with the
+# same code and the same architecture is the node or the process, not the
+# configuration — check the job's host-RAM/swap and whether another job
+# shared the GPU before blaming anything in this file. max_step_seconds is
+# deliberately NOT set: in a loss search every trial has the same network,
+# so a slow step can only be the machine, and the guard would record it as
+# a constraint violation against the sampled configuration.

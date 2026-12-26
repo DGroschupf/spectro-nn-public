@@ -1,0 +1,947 @@
+{
+  "__default__": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu"
+  },
+  "archived/exp1_l1_kidney_lesion": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu"
+  },
+  "archived/exp1_l1_retrain_from_journal": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu"
+  },
+  "archived/exp1_mamba_retrain": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu"
+  },
+  "archived/exp1_restormer_retrain": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu"
+  },
+  "archived/exp1_swinir_retrain": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu"
+  },
+  "archived/exp1_swinunetr_retrain": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu"
+  },
+  "archived/exp1_unet_l1_leg": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu"
+  },
+  "archived/exp1_unet_l1_leg_4fwhm": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu"
+  },
+  "archived/exp1_unet_l1_leg_all_timepoints": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu_all_timepoints"
+  },
+  "archived/hyper_l1_best_unet": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu"
+  },
+  "archived/hyper_l1_best_unet_smi_map": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [
+      "smi_map"
+    ],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu"
+  },
+  "archived/hyper_l1_v4_best_unet_smi_map": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [
+      "smi_map"
+    ],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu"
+  },
+  "archived/hyper_l1_v4_best_unet_smi_map_body_masked": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [
+      "smi_map"
+    ],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu"
+  },
+  "archived/hyper_l1_v4_best_unet_smi_map_body_masked_small": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [
+      "smi_map"
+    ],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu"
+  },
+  "archived/hyper_l1_v4_t96_best_mamba_smi_map_body_masked": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [
+      "smi_map"
+    ],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu"
+  },
+  "archived/hyper_l1_v4_t96_best_restormer_smi_map_body_masked": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [
+      "smi_map"
+    ],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu"
+  },
+  "archived/hyper_l1_v4_t96_best_swinir_smi_map_body_masked": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [
+      "smi_map"
+    ],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu"
+  },
+  "archived/hyper_l1_v4_t96_best_swinunetr_smi_map_body_masked": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [
+      "smi_map"
+    ],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu"
+  },
+  "archived/hyper_l1_v4_t96_best_unet_smi_map_body_masked": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [
+      "smi_map"
+    ],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu"
+  },
+  "archived/hyper_l1_v4_t96_best_unet_smi_map_body_masked_all_timepoints": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [
+      "smi_map"
+    ],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu_all_timepoints"
+  },
+  "archived/hyper_l1_v4_t96_best_unet_smi_map_body_masked_t168h": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [
+      "smi_map"
+    ],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu_t168h"
+  },
+  "archived/hyper_l1_v4_t96_best_unet_smi_map_body_masked_t48h": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [
+      "smi_map"
+    ],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu_t48h"
+  },
+  "archived/hyper_l1_v4_t96_best_unet_smi_map_body_masked_t72h": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [
+      "smi_map"
+    ],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu_t72h"
+  },
+  "archived/retrain_l1": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu"
+  },
+  "archived/search_arch_v7": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu"
+  },
+  "archived/search_arch_v7c": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2"
+  },
+  "archived/search_l1_v4": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu"
+  },
+  "archived/search_l1_v5": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu"
+  },
+  "archived/search_l1_v6": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu"
+  },
+  "archived/search_loss_v8": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu"
+  },
+  "archived/search_loss_v8b": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu"
+  },
+  "archived/search_mamba": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu"
+  },
+  "archived/search_restormer": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu"
+  },
+  "archived/search_swinir": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu"
+  },
+  "archived/search_swinunetr": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu"
+  },
+  "eval_exp1": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_noisy_act_conc"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu"
+  },
+  "exp1": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu"
+  },
+  "exp1_l1_retrain": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu"
+  },
+  "exp1_swinfir_retrain": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu"
+  },
+  "exp1_swinfir_v8bloss": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2"
+  },
+  "exp1_swinfir_v8c2loss": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2"
+  },
+  "exp1_v7d18_v8c2": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2"
+  },
+  "exp1_v7d2_l1body": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2"
+  },
+  "exp1_v7d2_l1body_adamw": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2"
+  },
+  "exp1_v7d2_paperloss": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2"
+  },
+  "exp1_v7d2_transport": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2"
+  },
+  "exp1_v7d2_v8c2_safe": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2"
+  },
+  "exp1_v7d2_v8c2_safe_168h": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2_168h"
+  },
+  "exp1_v7d2_v8c2_safe_24h": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2_24h"
+  },
+  "exp1_v7d2_v8c2_safe_48h": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2_48h"
+  },
+  "exp1_v7d2_v8c2_safe_72h": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2_72h"
+  },
+  "exp1_v7d2_v8c2_safe_balance05": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2"
+  },
+  "exp1_v7d2_v8c2_safe_beta005_noblur": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_noblur_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints"
+  },
+  "exp1_v7d2_v8c2_safe_d2": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2"
+  },
+  "exp1_v7d2_v8c2_safe_f16d2": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2"
+  },
+  "exp1_v7d2_v8c2_safe_f64d2": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2"
+  },
+  "exp1_v7d2_v8c2_safe_ft": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2"
+  },
+  "exp1_v7d2_v8c2_safe_ft_balance01": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2"
+  },
+  "exp1_v7d2_v8c2_safe_ft_balance05": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2"
+  },
+  "exp1_v7d2_v8c2_safe_ft_balance25": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2"
+  },
+  "exp1_v7d2_v8c2_safe_lesionshell": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2"
+  },
+  "exp1_v7d2_v8c2_safe_mf": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2"
+  },
+  "exp1_v7d2_v8c2_safe_nobeta_noblur": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_nobeta_noblur_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints"
+  },
+  "exp1_v7d2_v8c2_safe_ring": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2"
+  },
+  "exp1_v7d2_v8c2_safe_ringovershoot": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2"
+  },
+  "exp1_v7d2_v8c2_safe_transport": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2"
+  },
+  "exp1_v7d2_v8c6_bold": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2"
+  },
+  "finetune_real": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [
+      "smi_map"
+    ],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu"
+  },
+  "hyper_l1_v4_t96_best_unet_wd": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [
+      "smi_map"
+    ],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_10iterzpvc_20iterstd_nn_1e8_fa4_narrow_lesion_maps_smi_map_otsu"
+  },
+  "quickstart": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "synthetic_pvc"
+  },
+  "search_arch_v7d": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2"
+  },
+  "search_loss_v8c": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2"
+  },
+  "search_swinfir": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [
+      "smi_map"
+    ],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2"
+  },
+  "search_wd_v9": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [
+      "smi_map"
+    ],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2"
+  },
+  "synth_grok_probe": {
+    "body_mask_key": "segmentation_body",
+    "lesion_map_key": "lesion_maps",
+    "model_input_keys": [
+      "recon_act_conc",
+      "rho_map"
+    ],
+    "passthrough_keys": [],
+    "seg_key": "segmentation",
+    "target_key": "smi_map",
+    "training_data": "synth_grok"
+  }
+}

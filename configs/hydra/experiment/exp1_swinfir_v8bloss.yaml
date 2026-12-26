@@ -1,0 +1,137 @@
+# @package _global_
+# SwinFIR single training with the v7d loss (v8b trial #0) — is the network competitive with the UNet?
+# Use with: spectro train exp1_swinfir_v8bloss
+#
+# A plain training run, not a search. It answers one question: under the loss
+# and on the cohort the UNet studies use, does the paper's SwinFIR produce
+# something comparable, or is the UNet clearly better? To keep the answer about
+# the network, everything that is not the network matches search_arch_v7d /
+# search_loss_v8c:
+#   * loss: v8b trial #0, verbatim (search_arch_v7d's losses block);
+#   * objective: search_loss_v8c's weights, prune_metric objective, median-of-3
+#     selection — best_model.pt is picked on the same val/objective the UNet
+#     trials are ranked on, so the two numbers compare directly;
+#   * data and input normalization: same cohort, zero_outside_body OFF as in
+#     the UNet studies (search_swinfir turns it on, which would hand SwinFIR
+#     the out-of-body background term for free);
+#   * reference_patch_size 192: the same voxels per epoch as a UNet trial at
+#     patch 192.
+# 150 epochs, not the UNet trials' 300: a first read, ~1.4 days instead of ~2.8
+# (12.5 min per epoch + 5.4 min per validation on a B200). It is still 1.4 M
+# patches — 2.4x the paper's whole training (150 x 4,000) — and the cosine
+# schedule anneals over these 150, so the endpoint is a finished run, not a
+# truncated one. Clearly behind the UNet here -> the UNet wins; close -> run
+# 300 or search_swinfir.
+# What stays SwinFIR's own is the recipe the architecture was published with:
+# 64^3 patches at batch 4, AdamW, cosine schedule, peak LR 2e-4.
+#
+# COMPARE AGAINST: the v8b #0 configuration re-run on this cohort — the
+# warm-start trial in search_loss_v8c, or search_arch_v7d's 64x5 / p192 / b4
+# trials (same loss). Read val/objective (smoothed) from both.
+#
+# CAVEAT: v8b #0 was tuned on a 64x5 UNet at patch 192. A SwinFIR that loses
+# here lost under the UNet's loss and without a search; a close result is the
+# signal worth following up with search_swinfir.
+defaults:
+  - override /model: swinfir
+  - override /losses: l1
+  # Objective weights, prune_metric and prune_reference_loss from the v8c
+  # study; optimization.enabled is switched off below, so no study is created.
+  - override /optimization: search_loss_v8c
+  - override /cropping: smart
+
+data:
+  # Same subfolder under every machine's training_data_root (rsynced nuk -> core).
+  training_data: pvc_recon_beta_0_05_20iterstd_nn_4e8_lesion_smi_maps_all_timepoints_intermitten_v2
+  output_dir: ${auto_data:output_dir}/exp1-swinfir-v8bloss-e150
+
+# The paper's network (Grigas & Maskeliunas 2026, Table 5), i.e. the
+# model/swinfir.yaml defaults, restated so the run does not change if those do:
+# embedding 64, 3 RSTBs x 4 Swin layers, 4 heads, 4^3 window, global residual.
+# 1.44 M parameters.
+model:
+  swinfir:
+    num_filters: 64
+    num_layers: 3 # RSTB count
+    num_blocks: 4 # Swin layers per RSTB
+    num_heads: 4
+    window_size: 4
+    global_residual: true
+
+input_normalization:
+  clip_to_unit_range: false
+  # OFF, matching search_arch_v7d / search_loss_v8c (see header).
+  zero_outside_body: false
+  # Required by the global residual: it adds the input to the output, which is
+  # only a correction when input and target share one scale. Already the value
+  # the UNet studies compose to.
+  share_input_target_scale: true
+
+optimization:
+  enabled: false
+
+training:
+  num_epochs: 150
+  batch_size: 4
+  num_workers: 4
+  patch_size: 64
+  gradient_clip_norm: 0.5
+  # Paper: AdamW, cosine-annealed, starting LR 2e-4, batch 4. It does not state
+  # a weight decay; 0.01 is torch's AdamW default, which "default
+  # configuration" implies.
+  optimizer_type: adamw
+  learning_rate: 0.0002
+  weight_decay: 0.01
+  weight_decay_skip_norm_and_bias: true
+  lr_scheduler:
+    scheduler_type: warmup_cosine
+    # Short linear warmup (as search_swinfir) — transformers are prone to an
+    # early blow-up at full LR from step one.
+    warmup_epochs: 8
+  # Eager: inductor failed on the SwinFIR3D graph in a local check.
+  compile_model: false
+
+cropping:
+  patch_size: [64, 64, 64]
+  # Visits each training patient (192/64)^3 = 27 times per epoch, so an epoch
+  # feeds the same voxels as one UNet epoch at patch 192.
+  reference_patch_size: 192
+
+losses:
+  # ---- FIXED LOSS: identical to search_arch_v7d -----------------------------
+  # Study spectro-exp1-loss-search-v8b, trial #0. Keep in step with v7d: if its
+  # loss is re-pinned, re-pin this too, or the network comparison silently
+  # becomes a loss comparison.
+  pvc_weight: 1.0
+  dice_weight: 0.6923723064356917
+  pvc:
+    region_normalized_l1: true
+    weight_l1_body: 1.0
+    weight_l1_other: 0.4264696639929886
+    weight_l1_kidney: 0.33049217766653916
+    weight_l1_lesion: 0.07650058647252744
+    weight_l2_body: 8.54460718663952
+    weight_l2_other: 0.0
+    weight_l2_kidney: 0.12247501926992366
+    weight_l2_lesion: 4.631051103381504
+    weight_boundary_rmse: 0.13947542875477703
+    weight_false_hotspot: 0.5960507507458478
+    weight_gaussblurred_gradient: 0.25784874187313545
+    # Off, as in v8b and v7d.
+    weight_metabolic_fidelity: 0.0
+    weight_focal_frequency: 0.0
+
+evaluation:
+  # Same cadence and selection as the UNet studies.
+  validate_every_n_epochs: 5
+  selection_smoothing_window: 3
+  # Off, as in search_loss_v8c: uncached, reloads every validation volume each
+  # epoch. The train/val gap is still logged from the full-volume pass.
+  fast_validation:
+    enabled: false
+  # Full-volume inference, as the UNet studies score; falls back to sliding
+  # window on OOM.
+  full_volume_inference: true
+  val_after_training: true
+  # Test split stays untouched while architectures are still being compared.
+  final_test_after_training: false

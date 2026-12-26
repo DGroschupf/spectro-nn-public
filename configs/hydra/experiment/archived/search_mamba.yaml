@@ -1,0 +1,19 @@
+# @package _global_
+# Refined Mamba/L1 search v4 — adapted to GPU-feasible arch region.
+# Use with: spectro optimize +experiment=search_mamba
+defaults:
+  - override /model: mamba
+  - override /losses: l1
+  - override /optimization: archived/search_mamba
+  - override /cropping: smart
+
+data:
+  output_dir: ${auto_data:output_dir}/exp1-search-mamba-v4
+
+training:
+  num_epochs: 120
+  gradient_clip_norm: 0.5
+  compile_model: false
+
+cropping:
+  patch_size: [96, 96, 96]

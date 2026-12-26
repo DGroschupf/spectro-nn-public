@@ -1,0 +1,90 @@
+# @package _global_
+# CAVEAT (2026-09 audit): runs of this preset trained before the rho_map
+# normalisation fix fed a constant second input channel (HU window applied
+# to a g/cm3 density map, see docs/hydra.md) and are effectively
+# single-channel models — not comparable with runs after the fix.
+# Mamba variant of hyper_l1_v4_t96_best_unet_smi_map_body_masked.
+#
+#   spectro train +experiment=hyper_l1_v4_t96_best_mamba_smi_map_body_masked
+#
+# WHY THIS FILE
+# The v4 Optuna study (spectro-exp1-l1-search-v4, trial #96, objective 4.357)
+# only ever searched the UNet architecture — model_num_blocks/model_num_filters
+# and the patch_size (160-224) bounds in configs/hydra/optimization/archived/search_l1_v4.yaml
+# are UNet-shaped, and the winning trial trained at patch 192 / batch 4.
+# exp1_mamba_retrain.yaml (this repo's known-feasible Mamba template) runs at
+# patch 96. Patch here is bumped to 160 — close to trial #96's 192 — to
+# narrow the architecture gap for head-to-head comparability, but this is
+# UNVERIFIED: no GPU access at config-write time to confirm it fits. If it
+# OOMs, drop batch_size (4 -> 2 or 1) before dropping patch_size again. What
+# IS transplanted from trial #96 unconditionally is the architecture-agnostic
+# part of the recipe: the loss balance (pvc_weight, dice_weight,
+# per-component pvc weights) and the learning_rate/scheduler shape.
+# num_epochs (1000) and early_stopping_patience (500) are matched to the
+# unet sibling's retrain budget, not to trial #96 itself (the v4 search
+# trained every trial for 300 epochs). model.mamba left at
+# its search_mamba.yaml group defaults since no Mamba-specific architecture
+# search has completed.
+#
+# Masking/target semantics are unchanged from the UNet sibling: masking runs
+# after input normalization, target_key is smi_map, and smi_map is also
+# loaded raw via passthrough_keys for the rc_smi/rc_smi_body/
+# gaussblurred_gradient_smi eval metrics.
+defaults:
+  - override /model: mamba
+  - override /losses: l1
+  - override /cropping: smart
+
+data:
+  output_dir: ${auto_data:output_dir}/exp1-l1-best-v4-t96-search-4fwhm-smi-map-body-masked-mamba-cosine
+  volumes:
+    target: smi_map
+    passthrough:
+      - smi_map
+
+input_normalization:
+  clip_to_unit_range: false
+  zero_outside_body: true
+
+training:
+  num_epochs: 1000
+  batch_size: 2
+  num_workers: 4
+  patch_size: 144
+  early_stopping_patience: 500
+  use_amp: true
+  learning_rate: 0.0001
+  gradient_clip_norm: 0.5
+  lr_scheduler:
+    scheduler_type: warmup_cosine
+    warmup_epochs: 25
+  compile_model: false
+
+cropping:
+  patch_size: [144, 144, 144]
+
+tracking:
+  allow_overwrite: true
+
+losses:
+  pvc_weight: 1.3105066232356553
+  dice_weight: 0.5072802744021242
+  pvc:
+    # Weights below were searched with the legacy whole-patch L1 denominator;
+    # keep it so this preset reproduces the trial (see PVCLossConfig).
+    region_normalized_l1: false
+    weight_l1_body: 1.0
+    weight_l1_kidney: 0.07105910766721499
+    weight_l1_lesion: 0.00030438343797553613
+    weight_l1_other: 0.20366706830660763
+    weight_boundary_rmse: 0.01034245903345624
+    weight_false_hotspot: 0.6698794089771947
+    weight_gaussblurred_gradient: 0.4610935761608186
+
+evaluation:
+  full_volume_inference: true
+  use_shifted_window_inference: true
+  cpu_stage_base_prediction_for_shifted_inference: true
+  inference_overlap: 0.5
+  val_after_training: true
+  final_test_after_training: true

@@ -1,0 +1,53 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv/
+*.db
+.complexipy_cache/
+.idea/
+src/spectro_ui/static/*
+# Keep the self-hosted NiiVue bundle committed so the viewer works on
+# firewalled hosts (no jsdelivr/unpkg reachable from the browser).
+!src/spectro_ui/static/niivue-*.umd.js
+*.log
+*.err
+outputs/
+logs/
+.spectro/
+*.sif
+training_data/
+training_data_test/
+.claude/
+.agents/
+.hypothesis/
+.pytest_cache/
+.ruff_cache/
+.skylos/
+CLAUDE.md
+.coverage
+
+# Documentation site (docs/conf.py): build output and the pages generated on
+# every build — the autoapi API reference and `spectro manual`'s config reference.
+docs/_build/
+public/
+docs/reference/api/
+docs/reference/configuration.md
+
+# Local environment and editor settings
+.env
+.DS_Store
+.vscode/
+
+# Medical data and weights never belong in the repository
+*.npz
+*.nii
+*.nii.gz
+*.dcm
+*.pt
+results/

@@ -1,0 +1,128 @@
+# @package _global_
+# Fine-tune on the real cohort, starting from another run's weights.
+# Use with:
+#   spectro train +experiment=finetune_real \
+#     training.init_from_checkpoint=/path/to/pretrain/checkpoints/best_model.pt
+#
+# THIS IS NOT `--resume`. A resume continues ONE run: it reads the config back
+# from that run's config.json, restores the optimizer moments, the LR schedule
+# and the RNG, and carries on at epoch+1 in the same output dir. Fine-tuning is
+# the opposite on every count — a different dataset, a fresh optimizer, a fresh
+# schedule, its own output dir — and only the weights carry over. That is what
+# training.init_from_checkpoint does and why it exists separately.
+#
+# -----------------------------------------------------------------------------
+# WHEN search_loss_v8b FINISHES, REPLACE THE PINS BELOW
+# -----------------------------------------------------------------------------
+# The loss weights and architecture here are v4 trial #96
+# (hyper_l1_v4_t96_best_unet_smi_map_body_masked), the best fully determined
+# configuration recorded in this repo. search_loss_v8b is searching the loss
+# balance against a repaired objective and will supersede them. To re-pin:
+#
+#   uv run python scripts/show_best_params.py <study>     # or the HPO tab in `spectro ui`
+#
+# then replace the `losses:` block and the two `model.unet` numbers with the
+# winning trial's values. Nothing else in this file changes — the point of
+# pinning them explicitly is that the swap is mechanical and visible in a diff.
+#
+# -----------------------------------------------------------------------------
+# THE NORMALISATION TRAP — READ THIS BEFORE PRETRAINING
+# -----------------------------------------------------------------------------
+# The adapter fits its percentile scales PER DATASET and persists them as
+# `normalization_stats.yaml` in the run's output_dir, keyed by a fingerprint of
+# the train split. A synthetic pretraining and a real fine-tune therefore
+# normalise their inputs by DIFFERENT scales by default, and the transferred
+# weights would see a shifted input distribution — the transfer would look like
+# it failed when what actually happened is that the units moved.
+#
+# The fix is to pretrain under the REAL cohort's scales:
+#   1. Train (or start) a run on the real dataset once, so its
+#      <output_dir>/normalization_stats.yaml exists.
+#   2. Copy it into the synthetic pretraining run's output_dir BEFORE that run
+#      starts, and delete the `dataset_fingerprint:` line from the copy. The
+#      artifact is only rejected when a stored fingerprint disagrees with the
+#      current one; absent, it is accepted as-is
+#      (adapters/npz_nifti_adapter.py, _artifact_is_current).
+#   3. Pretrain, then fine-tune with this preset.
+# Both phases then share one set of scales, which is the only condition under
+# which the pretrained weights mean the same thing in both.
+#
+# docs/synthetic_pretraining.md has the commands end to end.
+defaults:
+  - override /model: unet
+  - override /losses: l1
+  - override /cropping: smart
+
+data:
+  output_dir: ${auto_data:output_dir}/finetune-real
+  volumes:
+    target: smi_map
+    passthrough:
+      - smi_map
+
+model:
+  unet:
+    # PINNED — v4 trial #96. Must match the pretraining run exactly:
+    # init_from_strict (default true) rejects a checkpoint whose shapes differ,
+    # which is the desired behaviour — a silently half-initialised network
+    # would produce a plausible run built on a false premise.
+    num_filters: 128
+    num_blocks: 5
+    use_batchnorm: false
+
+input_normalization:
+  clip_to_unit_range: false
+  zero_outside_body: true
+
+training:
+  # Fine-tuning is short by construction: the representation is already there.
+  num_epochs: 300
+  batch_size: 4
+  patch_size: 192
+  early_stopping_patience: 100
+  # Lower than a from-scratch run's. A full-size LR on pretrained weights
+  # destroys the representation in the first few hundred steps, which shows up
+  # as a fine-tune that is no better than training from scratch — the usual way
+  # this is concluded to "not work".
+  learning_rate: 0.000005
+  gradient_clip_norm: 0.5
+  # Set on the command line; stated here so the field is visible in the preset
+  # rather than only in the docs. A missing file is a hard error, not a
+  # warning — training from a random init when the config asked for pretrained
+  # weights would be invisible downstream.
+  init_from_checkpoint: null
+  init_from_strict: true
+  # Carried over from the weight-decay work. Set to 0.0 for a like-for-like
+  # comparison against the unregularised reference runs.
+  optimizer_type: adamw
+  weight_decay: 0.01
+  lr_scheduler:
+    scheduler_type: one_cycle
+    pct_start: 0.3
+  compile_model: false
+
+cropping:
+  patch_size: [192, 192, 192]
+
+losses:
+  # PINNED — v4 trial #96. Replace with v8b's winner when it lands.
+  pvc_weight: 1.3105066232356553
+  dice_weight: 0.5072802744021242
+  pvc:
+    region_normalized_l1: false
+    weight_l1_body: 1.0
+    weight_l1_kidney: 0.07105910766721499
+    weight_l1_lesion: 0.00030438343797553613
+    weight_l1_other: 0.20366706830660763
+    weight_boundary_rmse: 0.01034245903345624
+    weight_false_hotspot: 0.6698794089771947
+    weight_gaussblurred_gradient: 0.4610935761608186
+
+evaluation:
+  validate_every_n_epochs: 5
+  selection_smoothing_window: 3
+  fast_validation:
+    enabled: true
+  full_volume_inference: true
+  val_after_training: true
+  final_test_after_training: true
